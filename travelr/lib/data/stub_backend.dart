@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:math';
+
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models.dart';
 import '../planner.dart';
@@ -8,19 +11,37 @@ import 'sample_items.dart';
 class _Account {
   _Account(this.user, {this.password, this.verified = false, this.phone});
   AppUser user;
-  final String? password;
+  String? password;
   bool verified;
   String? phone;
   bool sawDemo = false;
+
+  /// Came back from a saved session, which does not hold the password.
+  bool restored = false;
 }
 
-/// In-memory stand-in for Firebase. Everything is lost on restart.
+/// In-memory stand-in for Firebase. Everything is lost on restart, except who
+/// is signed in when made with [open].
 ///
 /// The permission checks mirror the access rules the server must enforce.
 class StubBackend extends Backend {
-  StubBackend() {
+  StubBackend() : _store = null {
     _seed();
   }
+
+  StubBackend._(SharedPreferences store) : _store = store {
+    _seed();
+    if (store.getString(_sessionKey) case final saved?) {
+      _restore(jsonDecode(saved) as Map<String, dynamic>);
+    }
+  }
+
+  /// Picks up the last session, and remembers the next one, on this device.
+  static Future<StubBackend> open() async =>
+      StubBackend._(await SharedPreferences.getInstance());
+
+  static const _sessionKey = 'stub_session';
+  final SharedPreferences? _store;
 
   static const smsCode = '123456';
   static const demoGroupId = 'demo';
@@ -68,6 +89,40 @@ class StubBackend extends Backend {
     phone: phone,
   );
 
+  void _restore(Map<String, dynamic> saved) {
+    final account = _newAccount(
+      saved['name'] as String,
+      saved['email'] as String,
+      verified: true,
+      phone: 'stub',
+    )..restored = true;
+    account.user = _withPreferences(account.user, {
+      ...(saved['preferences'] as List).cast<String>(),
+    });
+    _session = account;
+    _joinDemoGroup();
+  }
+
+  /// Never includes the password.
+  Future<void> _saveSession() async {
+    final me = _me;
+    await _store?.setString(
+      _sessionKey,
+      jsonEncode({
+        'name': me.name,
+        'email': me.email,
+        'preferences': [...me.preferences],
+      }),
+    );
+  }
+
+  AppUser _withPreferences(AppUser user, Set<String> preferences) => AppUser(
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    preferences: {...preferences},
+  );
+
   @override
   Future<void> register(String name, String email, String password) async {
     final key = email.trim().toLowerCase();
@@ -91,6 +146,11 @@ class StubBackend extends Backend {
           verified: true,
           phone: 'stub',
         );
+    if (account.restored) {
+      account
+        ..password = password
+        ..restored = false;
+    }
     if (account.password != password) {
       throw const BackendException('Wrong email or password.');
     }
@@ -132,12 +192,14 @@ class StubBackend extends Backend {
     _pending = null;
     _joinDemoGroup();
     notifyListeners();
+    await _saveSession();
   }
 
   @override
   Future<void> signOut() async {
     _session = _pending = null;
     notifyListeners();
+    await _store?.remove(_sessionKey);
   }
 
   @override
@@ -157,14 +219,9 @@ class StubBackend extends Backend {
 
   @override
   Future<void> savePreferences(Set<String> preferences) async {
-    final me = _me;
-    _session!.user = AppUser(
-      id: me.id,
-      name: me.name,
-      email: me.email,
-      preferences: {...preferences},
-    );
+    _session!.user = _withPreferences(_me, preferences);
     notifyListeners();
+    await _saveSession();
   }
 
   // Groups

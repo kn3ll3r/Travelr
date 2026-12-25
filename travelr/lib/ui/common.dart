@@ -62,20 +62,20 @@ class ItemImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (item.image) {
-    null => _standIn(),
+    null => _standIn(context),
     final image => Image.asset(
       image,
       fit: BoxFit.cover,
       width: double.infinity,
       height: double.infinity,
       excludeFromSemantics: true,
-      errorBuilder: (_, _, _) => _standIn(),
+      errorBuilder: (_, _, _) => _standIn(context),
     ),
   };
 
-  Widget _standIn() {
+  Widget _standIn(BuildContext context) {
     // The category sets the color; the item shifts it slightly.
-    final base = HSLColor.fromColor(categoryColor(item.category));
+    final base = HSLColor.fromColor(context.categoryColor(item.category));
     final hue = (base.hue + item.id.hashCode % 31 - 15) % 360;
     Color shade(double light) =>
         HSLColor.fromAHSL(1, hue, min(base.saturation, 0.42), light).toColor();
@@ -105,17 +105,12 @@ class UserAvatar extends StatelessWidget {
   final String name;
   final double radius;
 
-  static const _colors = [
-    AppColors.coral,
-    AppColors.teal,
-    AppColors.slate,
-    AppColors.amber,
-  ];
-
   @override
   Widget build(BuildContext context) => CircleAvatar(
     radius: radius,
-    backgroundColor: _colors[name.hashCode % _colors.length],
+    backgroundColor: context.categoryColor(
+      ItemCategory.values[name.hashCode % ItemCategory.values.length],
+    ),
     child: Text(
       name.isEmpty ? '?' : name.characters.first.toUpperCase(),
       textScaler: TextScaler.noScaling,
@@ -152,7 +147,7 @@ class ItemTile extends StatelessWidget {
     ),
     subtitle: Text(
       subtitle ?? '${item.priceLabel} • ★ ${item.rating}',
-      style: const TextStyle(fontSize: 13, color: AppColors.muted),
+      style: TextStyle(fontSize: 13, color: context.colors.onSurfaceVariant),
     ),
     trailing: const Icon(Icons.arrow_outward, size: 20),
     onTap: () => showItemDetails(context, item),
@@ -165,39 +160,48 @@ void showItemDetails(BuildContext context, Item item) {
     isScrollControlled: true,
     useRootNavigator: true,
     clipBehavior: Clip.antiAlias,
-    backgroundColor: AppColors.surface,
+    backgroundColor: context.colors.surfaceContainerLow,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
-    builder: (context) => SafeArea(
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(height: 200, child: ItemImage(item, iconSize: 64)),
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 8,
-                children: [
-                  Text(
-                    item.name,
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  Text('${item.priceLabel} • ★ ${item.rating}'),
-                  if (item.tags.isNotEmpty) Text(item.tags.join(', ')),
-                  Text(item.description),
-                ],
+    builder: (context) => SafeArea(child: ItemDetails(item)),
+  );
+}
+
+/// Everything about an item, for a panel at the bottom of the screen.
+class ItemDetails extends StatelessWidget {
+  const ItemDetails(this.item, {super.key});
+
+  final Item item;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      // Outside the scroll view, so there is always a part to drag down by.
+      SizedBox(height: 200, child: ItemImage(item, iconSize: 64)),
+      Flexible(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: [
+              Text(
+                item.name,
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
-          ],
+              Text('${item.priceLabel} • ★ ${item.rating}'),
+              if (item.tags.isNotEmpty) Text(item.tags.join(', ')),
+              Text(item.description),
+            ],
+          ),
         ),
       ),
-    ),
+    ],
   );
 }

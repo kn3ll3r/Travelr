@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'data/backend.dart';
+import 'theme_setting.dart';
 import 'ui/auth_screen.dart';
 import 'ui/discover_screen.dart';
 import 'ui/groups_screen.dart';
@@ -8,29 +9,40 @@ import 'ui/profile_screen.dart';
 import 'ui/theme.dart';
 
 class TravelrApp extends StatelessWidget {
-  const TravelrApp({super.key, required this.backend});
+  const TravelrApp({super.key, required this.backend, required this.theme});
 
   final Backend backend;
+  final ThemeSetting theme;
+
+  static final _light = buildTheme(Brightness.light);
+  static final _dark = buildTheme(Brightness.dark);
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Travelr',
-    // The debug ribbon would cover the header buttons.
-    debugShowCheckedModeBanner: false,
-    theme: buildTheme(),
-    home: ListenableBuilder(
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: theme,
+    builder: (context, mode, home) => MaterialApp(
+      title: 'Travelr',
+      // The debug ribbon would cover the header buttons.
+      debugShowCheckedModeBanner: false,
+      theme: _light,
+      darkTheme: _dark,
+      themeMode: mode,
+      home: home,
+    ),
+    child: ListenableBuilder(
       listenable: backend,
       builder: (context, _) => backend.authStep == AuthStep.signedIn
-          ? _Home(backend: backend)
+          ? _Home(backend: backend, theme: theme)
           : AuthScreen(backend: backend),
     ),
   );
 }
 
 class _Home extends StatefulWidget {
-  const _Home({required this.backend});
+  const _Home({required this.backend, required this.theme});
 
   final Backend backend;
+  final ThemeSetting theme;
 
   @override
   State<_Home> createState() => _HomeState();
@@ -66,7 +78,7 @@ class _HomeState extends State<_Home> {
             ),
           ),
         ),
-        ProfileScreen(backend: widget.backend),
+        ProfileScreen(backend: widget.backend, theme: widget.theme),
       ],
     ),
     bottomNavigationBar: _Footer(selected: _tab, onSelect: _select),
@@ -87,8 +99,8 @@ class _Footer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: AppColors.surface,
-    shape: const Border(top: BorderSide(color: AppColors.divider)),
+    color: context.colors.surfaceContainerLow,
+    shape: Border(top: BorderSide(color: context.colors.outlineVariant)),
     child: SafeArea(
       top: false,
       child: Row(
@@ -102,7 +114,13 @@ class _Footer extends StatelessWidget {
                   onTap: () => onSelect(i),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 5),
-                    child: _tab(tab.label, tab.icon, tab.active, i == selected),
+                    child: _tab(
+                      context,
+                      tab.label,
+                      tab.icon,
+                      tab.active,
+                      i == selected,
+                    ),
                   ),
                 ),
               ),
@@ -112,13 +130,19 @@ class _Footer extends StatelessWidget {
     ),
   );
 
-  Widget _tab(String label, IconData icon, IconData active, bool on) => Column(
+  Widget _tab(
+    BuildContext context,
+    String label,
+    IconData icon,
+    IconData active,
+    bool on,
+  ) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
       Icon(
         on ? active : icon,
         size: 22,
-        color: on ? AppColors.coral : AppColors.muted,
+        color: on ? context.colors.primary : context.colors.onSurfaceVariant,
       ),
       Text(
         label,
@@ -127,7 +151,7 @@ class _Footer extends StatelessWidget {
           fontSize: 11,
           height: 1.2,
           fontWeight: on ? FontWeight.w600 : FontWeight.w500,
-          color: on ? AppColors.coral : AppColors.muted,
+          color: on ? context.colors.primary : context.colors.onSurfaceVariant,
         ),
       ),
     ],

@@ -2,13 +2,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/backend.dart';
 import '../models.dart';
+import '../theme_setting.dart';
 import 'common.dart';
 import 'theme.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, required this.backend});
+  const ProfileScreen({super.key, required this.backend, required this.theme});
 
   final Backend backend;
+  final ThemeSetting theme;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -45,6 +47,54 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Widget _darkMode() => Card(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
+        children: [
+          const Row(
+            spacing: 8,
+            children: [
+              Icon(Icons.dark_mode_outlined, size: 20),
+              Expanded(
+                child: Text(
+                  'Dark mode',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          ValueListenableBuilder(
+            valueListenable: widget.theme,
+            builder: (context, mode, _) => SegmentedButton<ThemeMode>(
+              showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                selectedBackgroundColor: context.colors.primaryContainer,
+                selectedForegroundColor: context.colors.onSurface,
+                side: BorderSide(color: context.colors.outlineVariant),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+              ),
+              segments: const [
+                ButtonSegment(value: ThemeMode.dark, label: Text('On')),
+                ButtonSegment(value: ThemeMode.light, label: Text('Off')),
+                ButtonSegment(
+                  value: ThemeMode.system,
+                  label: Text('Auto'),
+                  tooltip: 'Same as the device',
+                ),
+              ],
+              selected: {mode},
+              onSelectionChanged: (choice) =>
+                  widget.theme.choose(choice.single),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
   /// One card of options, such as everything about hotels.
   Widget _subject(AppUser user, ItemCategory category, List<String> options) =>
       Padding(
@@ -62,7 +112,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Icon(
                       categoryIcon(category),
                       size: 20,
-                      color: categoryColor(category),
+                      color: context.categoryColor(category),
                     ),
                     Expanded(
                       child: Text(
@@ -109,6 +159,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         children: [
           Text(user.name, style: Theme.of(context).textTheme.headlineSmall),
           Text(user.email),
+          const SizedBox(height: 16),
+          _darkMode(),
           const SizedBox(height: 16),
           const Text('What do you like? This changes the order of your cards.'),
           for (final MapEntry(key: category, value: options)

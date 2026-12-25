@@ -30,9 +30,9 @@ class GroupsScreen extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 12),
               child: Card(
                 child: ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: AppColors.softCoral,
-                    child: Icon(Icons.groups, color: AppColors.coral),
+                  leading: CircleAvatar(
+                    backgroundColor: context.colors.primaryContainer,
+                    child: Icon(Icons.groups, color: context.colors.primary),
                   ),
                   title: Text(
                     group.settings.name,
@@ -44,7 +44,7 @@ class GroupsScreen extends StatelessWidget {
                   subtitle: Text(
                     '${group.settings.destination.country} • '
                     '${group.settings.days} days',
-                    style: const TextStyle(color: AppColors.muted),
+                    style: TextStyle(color: context.colors.onSurfaceVariant),
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _open(Navigator.of(context), group.id),

@@ -109,19 +109,19 @@ class GroupScreen extends StatelessWidget {
               Row(
                 spacing: 2,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.location_on,
                     size: 13,
-                    color: AppColors.muted,
+                    color: context.colors.onSurfaceVariant,
                   ),
                   Flexible(
                     child: Text(
                       group.settings.destination.country,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w400,
-                        color: AppColors.muted,
+                        color: context.colors.onSurfaceVariant,
                       ),
                     ),
                   ),
@@ -135,7 +135,7 @@ class GroupScreen extends StatelessWidget {
               icon: const Icon(Icons.person_add, size: 17),
               label: const Text('Add'),
               style: TextButton.styleFrom(
-                backgroundColor: AppColors.softCoral,
+                backgroundColor: context.colors.primaryContainer,
                 visualDensity: VisualDensity.compact,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8),
@@ -147,7 +147,7 @@ class GroupScreen extends StatelessWidget {
               tooltip: 'Group options',
               icon: const Icon(Icons.settings_outlined, size: 20),
               style: IconButton.styleFrom(
-                backgroundColor: AppColors.softGrey,
+                backgroundColor: context.colors.surfaceContainerHigh,
                 visualDensity: VisualDensity.compact,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8),
@@ -259,7 +259,7 @@ class _Members extends StatelessWidget {
     context: context,
     useRootNavigator: true,
     isScrollControlled: true,
-    backgroundColor: AppColors.surface,
+    backgroundColor: context.colors.surfaceContainerLow,
     builder: (_) => SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(vertical: 12),
@@ -303,7 +303,7 @@ class _Members extends StatelessWidget {
                         left: i * _step,
                         child: CircleAvatar(
                           radius: 15,
-                          backgroundColor: AppColors.page,
+                          backgroundColor: context.colors.surface,
                           child: UserAvatar(m.name, radius: 13),
                         ),
                       ),
@@ -332,22 +332,23 @@ class _CategoryCard extends StatelessWidget {
   final VoidCallback onTap;
 
   /// A sheet of the pile peeking out above the card.
-  Widget _sheet(double top, double inset, double angle) => Positioned(
-    top: top,
-    left: inset,
-    right: inset,
-    height: 40,
-    child: Transform.rotate(
-      angle: angle,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          border: Border.all(color: AppColors.divider),
-          borderRadius: BorderRadius.circular(8),
+  Widget _sheet(BuildContext context, double top, double inset, double angle) =>
+      Positioned(
+        top: top,
+        left: inset,
+        right: inset,
+        height: 40,
+        child: Transform.rotate(
+          angle: angle,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: context.colors.surfaceContainerLow,
+              border: Border.all(color: context.colors.outlineVariant),
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
         ),
-      ),
-    ),
-  );
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -356,8 +357,8 @@ class _CategoryCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(22, 12, 22, 6),
       child: Stack(
         children: [
-          if (summary.count > 2) _sheet(2, 18, 0.012),
-          if (summary.count > 1) _sheet(5, 10, -0.012),
+          if (summary.count > 2) _sheet(context, 2, 18, 0.012),
+          if (summary.count > 1) _sheet(context, 5, 10, -0.012),
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: Card(
@@ -368,7 +369,7 @@ class _CategoryCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: 9,
-                    children: [_title(), ..._topPick(top)],
+                    children: [_title(context), ..._topPick(context, top)],
                   ),
                 ),
               ),
@@ -379,7 +380,7 @@ class _CategoryCard extends StatelessWidget {
     );
   }
 
-  Widget _title() => Row(
+  Widget _title(BuildContext context) => Row(
     children: [
       Expanded(
         child: Text(
@@ -389,7 +390,7 @@ class _CategoryCard extends StatelessWidget {
       ),
       DecoratedBox(
         decoration: BoxDecoration(
-          color: categoryColor(category),
+          color: context.categoryColor(category),
           borderRadius: BorderRadius.circular(5),
         ),
         child: Padding(
@@ -407,9 +408,12 @@ class _CategoryCard extends StatelessWidget {
     ],
   );
 
-  List<Widget> _topPick(Item? top) => top == null
-      ? const [
-          Text('Nothing matched yet', style: TextStyle(color: AppColors.muted)),
+  List<Widget> _topPick(BuildContext context, Item? top) => top == null
+      ? [
+          Text(
+            'Nothing matched yet',
+            style: TextStyle(color: context.colors.onSurfaceVariant),
+          ),
         ]
       : [
           ClipRRect(
@@ -434,9 +438,12 @@ class _CategoryCard extends StatelessWidget {
                   style: const TextStyle(fontSize: 13),
                 ),
               ),
-              const Text(
+              Text(
                 'View list ›',
-                style: TextStyle(fontSize: 13, color: AppColors.muted),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: context.colors.onSurfaceVariant,
+                ),
               ),
             ],
           ),

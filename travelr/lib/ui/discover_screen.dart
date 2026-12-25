@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/backend.dart';
 import '../models.dart';
 import 'common.dart';
+import 'details_drawer.dart';
 import 'theme.dart';
 
 /// The swipe deck for one group at a time.
@@ -23,6 +24,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
 
   /// Empty means all.
   var _categories = <ItemCategory>{};
+
+  /// Identifies the top card, so the buttons can send it off.
+  String? _topId;
+  var _topCard = GlobalKey<_SwipeCardState>();
 
   Backend get _backend => widget.backend;
 
@@ -42,15 +47,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     final group = _backend.group(_groupId ?? '') ?? groups.firstOrNull;
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          spacing: 10,
-          children: [
-            UserAvatar(_backend.currentUser?.name ?? ''),
-            const Flexible(
-              child: Text('Travelr', overflow: TextOverflow.ellipsis),
-            ),
-          ],
-        ),
+        title: const Text('Travelr'),
         actions: [
           if (group != null)
             SizedBox(
@@ -93,21 +90,25 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     final deck = _backend.deck(group.id, categories: _categories);
     final top = deck.firstOrNull;
 
-    void swipe(Item item, bool liked) =>
-        attempt(context, () => _backend.swipe(group.id, item.id, liked: liked));
+    final topId = '${group.id}/${top?.id}';
+    if (topId != _topId) {
+      _topId = topId;
+      _topCard = GlobalKey();
+    }
+    final card = _topCard;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-      child: _SwipeUp(
+      child: DetailsDrawer(
         // Around the whole stack, so it also works from on top of the buttons.
-        onSwipeUp: top == null ? null : () => showItemDetails(context, top),
+        item: top,
         child: Stack(
           fit: StackFit.expand,
           children: [
             if (deck.length > 2)
-              const _StackEdge(inset: 24, bottom: 0, shade: 0xFFD3D4D6),
+              const _StackEdge(inset: 24, bottom: 0, shade: 0.16),
             if (deck.length > 1) ...[
-              const _StackEdge(inset: 12, bottom: 6, shade: 0xFFBFC1C4),
+              const _StackEdge(inset: 12, bottom: 6, shade: 0.25),
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: _Card(deck[1]),
@@ -119,9 +120,12 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: _SwipeCard(
-                  key: ValueKey('${group.id}/${top.id}'),
+                  key: card,
                   item: top,
-                  onSwiped: (liked) => swipe(top, liked),
+                  onSwiped: (liked) => attempt(
+                    context,
+                    () => _backend.swipe(group.id, top.id, liked: liked),
+                  ),
                 ),
               ),
             Positioned(
@@ -143,9 +147,11 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   _RoundButton(
                     tooltip: 'No',
                     icon: Icons.close,
-                    color: AppColors.coral,
+                    color: context.colors.primary,
                     large: true,
-                    onPressed: top == null ? null : () => swipe(top, false),
+                    onPressed: top == null
+                        ? null
+                        : () => card.currentState?.send(liked: false),
                   ),
                   _RoundButton(
                     tooltip: 'Undo',
@@ -162,7 +168,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                     icon: Icons.favorite,
                     color: AppColors.like,
                     large: true,
-                    onPressed: top == null ? null : () => swipe(top, true),
+                    onPressed: top == null
+                        ? null
+                        : () => card.currentState?.send(liked: true),
                   ),
                 ],
               ),
@@ -172,37 +180,6 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       ),
     );
   }
-}
-
-/// Reports an upward swipe, whether it is a quick flick or a slow drag.
-class _SwipeUp extends StatefulWidget {
-  const _SwipeUp({required this.onSwipeUp, required this.child});
-
-  final VoidCallback? onSwipeUp;
-  final Widget child;
-
-  @override
-  State<_SwipeUp> createState() => _SwipeUpState();
-}
-
-class _SwipeUpState extends State<_SwipeUp> {
-  static const _minDistance = 60.0;
-  static const _minVelocity = 300.0;
-  var _dy = 0.0;
-
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-    onVerticalDragStart: (_) => _dy = 0,
-    onVerticalDragUpdate: (details) => _dy += details.delta.dy,
-    onVerticalDragEnd: (details) {
-      final velocity = details.primaryVelocity ?? 0;
-      if (velocity < -_minVelocity ||
-          (_dy < -_minDistance && velocity < _minVelocity)) {
-        widget.onSwipeUp?.call();
-      }
-    },
-    child: widget.child,
-  );
 }
 
 class _CategoryBar extends StatelessWidget {
@@ -217,7 +194,7 @@ class _CategoryBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: AppColors.surface.withValues(alpha: 0.88),
+    color: context.colors.surfaceContainerLow.withValues(alpha: 0.88),
     elevation: 3,
     shadowColor: Colors.black38,
     borderRadius: BorderRadius.circular(24),
@@ -247,9 +224,9 @@ class _CategoryBar extends StatelessWidget {
                         ),
                         child: Text(
                           c?.label ?? 'All',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
-                            color: AppColors.muted,
+                            color: context.colors.onSurfaceVariant,
                           ),
                         ),
                       ),
@@ -271,7 +248,9 @@ class _StackEdge extends StatelessWidget {
 
   final double inset;
   final double bottom;
-  final int shade;
+
+  /// How far the color is from the page's, from 0 to 1.
+  final double shade;
 
   @override
   Widget build(BuildContext context) => Positioned(
@@ -281,7 +260,11 @@ class _StackEdge extends StatelessWidget {
     height: 40,
     child: DecoratedBox(
       decoration: BoxDecoration(
-        color: Color(shade),
+        color: Color.lerp(
+          context.colors.surface,
+          context.colors.onSurface,
+          shade,
+        ),
         borderRadius: BorderRadius.circular(16),
       ),
     ),
@@ -293,14 +276,14 @@ class _RoundButton extends StatelessWidget {
     required this.tooltip,
     required this.icon,
     required this.onPressed,
-    this.color = AppColors.muted,
+    this.color,
     this.large = false,
   });
 
   final String tooltip;
   final IconData icon;
   final VoidCallback? onPressed;
-  final Color color;
+  final Color? color;
   final bool large;
 
   @override
@@ -311,9 +294,9 @@ class _RoundButton extends StatelessWidget {
     onPressed: onPressed,
     style: IconButton.styleFrom(
       fixedSize: Size.square(large ? 58 : 42),
-      backgroundColor: AppColors.surface,
-      disabledBackgroundColor: AppColors.surface,
-      foregroundColor: color,
+      backgroundColor: context.colors.surfaceContainerLow,
+      disabledBackgroundColor: context.colors.surfaceContainerLow,
+      foregroundColor: color ?? context.colors.onSurfaceVariant,
       elevation: 3,
       shadowColor: Colors.black38,
     ),
@@ -325,26 +308,59 @@ class _SwipeCard extends StatefulWidget {
   const _SwipeCard({super.key, required this.item, required this.onSwiped});
 
   final Item item;
-  final ValueChanged<bool> onSwiped;
+
+  /// Records the vote. False means it was refused.
+  final Future<bool> Function(bool liked) onSwiped;
 
   @override
   State<_SwipeCard> createState() => _SwipeCardState();
 }
 
-class _SwipeCardState extends State<_SwipeCard> {
+class _SwipeCardState extends State<_SwipeCard>
+    with SingleTickerProviderStateMixin {
   static const _maxTilt = 10 * pi / 180;
 
   /// How far the card is dragged: -1 is fully left, 1 is fully right.
   final _drag = ValueNotifier<double>(0);
 
+  /// Carries the card away when a button is pressed.
+  late final _flight = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 420),
+  )..addListener(() => _drag.value = _side * _progress);
+  var _side = 0;
+
+  double get _progress => Curves.easeInOut.transform(_flight.value);
+
+  /// Tilts the card and slides it off, as if it had been swiped.
+  Future<void> send({required bool liked}) async {
+    // Already on its way, by a button or by hand.
+    if (_flight.value > 0 || _drag.value != 0) return;
+    _side = liked ? 1 : -1;
+    await _flight.forward();
+    if (!mounted) return;
+    if (!await widget.onSwiped(liked) && mounted) _flight.reset();
+  }
+
   @override
   void dispose() {
+    _flight.dispose();
     _drag.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Dismissible(
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _flight,
+    builder: (context, card) => FractionalTranslation(
+      // Further than its width, since the tilt leaves a corner behind.
+      translation: Offset(_side * _progress * 1.3, 0),
+      child: IgnorePointer(ignoring: _flight.value > 0, child: card),
+    ),
+    child: _dismissible(),
+  );
+
+  Widget _dismissible() => Dismissible(
     key: ValueKey(widget.item.id),
     // Without this the empty slot would shrink before the next card shows.
     resizeDuration: null,
@@ -383,7 +399,7 @@ class _SwipeCardState extends State<_SwipeCard> {
   /// Floods the side the card leans to: green for yes, red for no.
   Widget _tint(double strength) {
     final yes = strength > 0;
-    final color = yes ? AppColors.swipeYes : AppColors.swipeNo;
+    final color = yes ? AppColors.swipeYes : context.swipeNo;
     return IgnorePointer(
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -394,7 +410,7 @@ class _SwipeCardState extends State<_SwipeCard> {
             // Solid well past the edge, since that part leaves the screen.
             stops: const [0.45, 1],
             colors: [
-              color.withValues(alpha: 0.55 * strength.abs()),
+              color.withValues(alpha: 0.22 * strength.abs()),
               color.withValues(alpha: 0),
             ],
           ),
@@ -430,34 +446,7 @@ class _Card extends StatelessWidget {
             ),
             // The bottom leaves room for the buttons laid over the card.
             padding: const EdgeInsets.fromLTRB(16, 64, 16, 88),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              spacing: 8,
-              children: [
-                Expanded(child: _facts()),
-                // Bounded, so large text wraps here instead of
-                // squeezing the name.
-                const SizedBox(
-                  width: 84,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 4,
-                    children: [
-                      Icon(
-                        Icons.keyboard_arrow_up,
-                        size: 24,
-                        color: Colors.white,
-                      ),
-                      Text(
-                        'Swipe up for details',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 11, color: Colors.white),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+            child: _facts(),
           ),
         ),
       ],
@@ -487,30 +476,60 @@ class _Card extends StatelessWidget {
           fontWeight: FontWeight.w600,
         ),
       ),
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: Colors.white24,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 3,
-            children: [
-              const Icon(Icons.star, size: 15, color: Color(0xFFFFB938)),
-              Text(
-                '${item.rating}',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+      Row(
+        spacing: 8,
+        children: [
+          _pill(
+            Colors.white24,
+            const Icon(Icons.star, size: 15, color: Color(0xFFFFB938)),
+            '${item.rating}',
+          ),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              // Shrinks rather than wraps when text is large.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: _pill(
+                  const Color(0xCC000000),
+                  const Icon(
+                    Icons.keyboard_arrow_up,
+                    size: 17,
+                    color: Colors.white,
+                  ),
+                  'Swipe up for details',
                 ),
               ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     ],
+  );
+
+  Widget _pill(Color color, Icon icon, String text) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 3,
+        children: [
+          icon,
+          Text(
+            text,
+            maxLines: 1,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    ),
   );
 }

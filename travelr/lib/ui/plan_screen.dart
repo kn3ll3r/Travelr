@@ -45,10 +45,10 @@ class _PlanScreenState extends State<PlanScreen> {
               const Text('Smart Trip Plan', style: TextStyle(fontSize: 18)),
               Text(
                 [_name, ?_settings?.destination.country].join(' • '),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w400,
-                  color: AppColors.muted,
+                  color: context.colors.onSurfaceVariant,
                 ),
               ),
             ],
@@ -84,7 +84,10 @@ class _PlanScreenState extends State<PlanScreen> {
           padding: const EdgeInsets.only(top: 18, bottom: 7),
           child: Text(
             title.toUpperCase(),
-            style: const TextStyle(fontSize: 13, color: AppColors.muted),
+            style: TextStyle(
+              fontSize: 13,
+              color: context.colors.onSurfaceVariant,
+            ),
           ),
         ),
         Card(
@@ -111,7 +114,10 @@ class _PlanScreenState extends State<PlanScreen> {
           Text(
             label,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 13, color: AppColors.muted),
+            style: TextStyle(
+              fontSize: 13,
+              color: context.colors.onSurfaceVariant,
+            ),
           ),
         ],
       ),
@@ -128,7 +134,13 @@ class _PlanScreenState extends State<PlanScreen> {
               children: [
                 Semantics(
                   label: 'Map of the route',
-                  child: CustomPaint(painter: _MapPainter(plan)),
+                  child: CustomPaint(
+                    painter: _MapPainter(
+                      plan,
+                      dark: context.isDark,
+                      colorOf: context.categoryColor,
+                    ),
+                  ),
                 ),
                 const Positioned(left: 10, bottom: 10, child: _Legend()),
               ],
@@ -181,7 +193,7 @@ class _Legend extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: Colors.white70,
+      color: context.colors.surfaceContainerLow.withValues(alpha: 0.8),
       borderRadius: BorderRadius.circular(6),
     ),
     child: Padding(
@@ -195,7 +207,10 @@ class _Legend extends StatelessWidget {
             ItemCategory.attraction,
             ItemCategory.restaurant,
           ]) ...[
-            CircleAvatar(radius: 4, backgroundColor: categoryColor(category)),
+            CircleAvatar(
+              radius: 4,
+              backgroundColor: context.categoryColor(category),
+            ),
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: Text(category.label, style: const TextStyle(fontSize: 11)),
@@ -209,15 +224,17 @@ class _Legend extends StatelessWidget {
 
 /// Schematic stand-in for the Google Maps view: route and pins, no terrain.
 class _MapPainter extends CustomPainter {
-  _MapPainter(this.plan);
+  _MapPainter(this.plan, {required this.dark, required this.colorOf});
 
   final TripPlan plan;
+  final bool dark;
+  final Color Function(ItemCategory) colorOf;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(
       Offset.zero & size,
-      Paint()..color = const Color(0xFFBFE3F4),
+      Paint()..color = Color(dark ? 0xFF22404F : 0xFFBFE3F4),
     );
     final hotel = plan.hotel?.location;
     final route = [
@@ -247,25 +264,25 @@ class _MapPainter extends CustomPainter {
     canvas.drawPath(
       line,
       Paint()
-        ..color = const Color(0xFF3B6FD4)
+        ..color = Color(dark ? 0xFF7FA6F2 : 0xFF3B6FD4)
         ..style = PaintingStyle.stroke
         ..strokeJoin = StrokeJoin.round
         ..strokeCap = StrokeCap.round
         ..strokeWidth = 3,
     );
-    _pin(canvas, at(plan.airport), Icons.flight, AppColors.muted);
+    _pin(canvas, at(plan.airport), Icons.flight, const Color(0xFF63676E));
     for (final day in plan.days) {
       for (final stop in day) {
         _pin(
           canvas,
           at(stop.location),
           categoryIcon(stop.category),
-          categoryColor(stop.category),
+          colorOf(stop.category),
         );
       }
     }
     if (hotel != null) {
-      _pin(canvas, at(hotel), Icons.hotel, AppColors.coral);
+      _pin(canvas, at(hotel), Icons.hotel, colorOf(ItemCategory.hotel));
     }
   }
 
@@ -300,5 +317,5 @@ class _MapPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_MapPainter old) => old.plan != plan;
+  bool shouldRepaint(_MapPainter old) => old.plan != plan || old.dark != dark;
 }

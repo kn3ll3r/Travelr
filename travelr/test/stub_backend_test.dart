@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:travelr/data/backend.dart';
 import 'package:travelr/data/sample_items.dart';
 import 'package:travelr/data/stub_backend.dart';
@@ -75,6 +76,35 @@ void main() {
     }
     final all = [for (final options in samplePreferences.values) ...options];
     expect(all.toSet().length, all.length);
+  });
+
+  test('a session outlives the app until sign-out', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    final first = await StubBackend.open();
+    await first.signIn('me@example.com', 'secret1');
+    // The password alone is not enough to be remembered.
+    expect((await StubBackend.open()).authStep, AuthStep.signedOut);
+    await first.submitCode(StubBackend.smsCode);
+    await first.savePreferences({'Pool'});
+
+    final store = await SharedPreferences.getInstance();
+    for (final key in store.getKeys()) {
+      expect('${store.get(key)}', isNot(contains('secret1')));
+    }
+
+    final second = await StubBackend.open();
+    expect(second.authStep, AuthStep.signedIn);
+    expect(second.currentUser!.email, 'me@example.com');
+    expect(second.currentUser!.preferences, {'Pool'});
+    expect(second.deck(demo), isNotEmpty);
+
+    await second.signOut();
+    expect((await StubBackend.open()).authStep, AuthStep.signedOut);
+    // Signing back in works although the password was never saved.
+    await second.signIn('me@example.com', 'secret1');
+    await second.submitCode(StubBackend.smsCode);
+    expect(second.authStep, AuthStep.signedIn);
   });
 
   test('undo restores the card', () async {

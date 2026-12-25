@@ -2,21 +2,28 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:travelr/app.dart';
 import 'package:travelr/data/stub_backend.dart';
 import 'package:travelr/models.dart';
+import 'package:travelr/theme_setting.dart';
+import 'package:travelr/ui/common.dart';
 import 'package:travelr/ui/theme.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   Future<void> tap(WidgetTester tester, Finder finder) async {
     await tester.ensureVisible(finder);
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }
 
-  Future<StubBackend> signIn(WidgetTester tester) async {
+  Future<StubBackend> signIn(WidgetTester tester, {ThemeSetting? theme}) async {
     final backend = StubBackend();
-    await tester.pumpWidget(TravelrApp(backend: backend));
+    await tester.pumpWidget(
+      TravelrApp(backend: backend, theme: theme ?? ThemeSetting()),
+    );
     Future<void> type(String field, String text) =>
         tester.enterText(find.byKey(ValueKey(field)), text);
     await type('Email', 'me@example.com');
@@ -88,7 +95,7 @@ void main() {
     await signIn(tester);
     for (final (dx, color, side) in [
       (250.0, AppColors.swipeYes, Alignment.centerRight),
-      (-250.0, AppColors.swipeNo, Alignment.centerLeft),
+      (-250.0, const Color(0xFFE02F35), Alignment.centerLeft),
     ]) {
       final gesture = await tester.startGesture(
         tester.getCenter(find.byType(Dismissible)),
@@ -108,12 +115,66 @@ void main() {
           .where((g) => g.begin == side);
       final tint = tints.single.colors.first;
       expect(tint.withValues(alpha: 1), color);
-      // Visible, but the image still shows through.
-      expect(tint.a, inInclusiveRange(0.3, 0.56));
+      // Only a hint of color.
+      expect(tint.a, inInclusiveRange(0.1, 0.23));
       await tester.pump(const Duration(seconds: 1));
       await gesture.up();
       await tester.pumpAndSettle();
     }
+  });
+
+  testWidgets('the heart and cross tilt the card and send it off', (
+    tester,
+  ) async {
+    final backend = await signIn(tester);
+    for (final (tip, side) in [('Yes', 1), ('No', -1)]) {
+      final deck = backend.deck(StubBackend.demoGroupId);
+      final card = find.byType(Dismissible);
+      final start = tester.getCenter(card).dx;
+      await tester.tap(find.byTooltip(tip));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 210));
+      expect((tester.getCenter(card).dx - start) * side, greaterThan(50));
+      final tilt = tester.widget<Transform>(
+        find.descendant(of: card, matching: find.byType(Transform)).first,
+      );
+      expect(tilt.transform.entry(1, 0) * side, greaterThan(0.1));
+
+      // A second press on the way out must not vote twice.
+      await tester.tap(find.byTooltip(tip));
+      await tester.pumpAndSettle();
+      expect(
+        backend.deck(StubBackend.demoGroupId).map((i) => i.id),
+        deck.skip(1).map((i) => i.id),
+      );
+      expect(tester.getCenter(card).dx, start);
+    }
+  });
+
+  testWidgets('dark mode follows the device until it is set', (tester) async {
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    void device(Brightness b) =>
+        tester.platformDispatcher.platformBrightnessTestValue = b;
+    Brightness shown() =>
+        Theme.of(tester.element(find.text('Profile').first)).brightness;
+
+    device(Brightness.dark);
+    await signIn(tester, theme: await ThemeSetting.load());
+    expect(shown(), Brightness.dark);
+    device(Brightness.light);
+    await tester.pumpAndSettle();
+    expect(shown(), Brightness.light);
+
+    await tap(tester, find.text('Profile'));
+    await tap(tester, find.text('On'));
+    expect(shown(), Brightness.dark);
+    expect((await ThemeSetting.load()).value, ThemeMode.dark);
+    device(Brightness.dark);
+    await tap(tester, find.text('Off'));
+    expect(shown(), Brightness.light);
+    await tap(tester, find.text('Auto'));
+    expect(shown(), Brightness.dark);
+    expect((await ThemeSetting.load()).value, ThemeMode.system);
   });
 
   testWidgets('swiping up opens details, tapping does not', (tester) async {
@@ -122,14 +183,14 @@ void main() {
     final card = find.byType(Dismissible);
 
     await tap(tester, card);
-    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byType(ItemDetails), findsNothing);
     await tester.timedDrag(
       card,
       const Offset(0, 150),
       const Duration(seconds: 1),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byType(ItemDetails), findsNothing);
 
     // Slowly from the card, and quickly from on top of a button.
     await tester.timedDrag(
@@ -138,14 +199,72 @@ void main() {
       const Duration(seconds: 1),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.byType(ItemDetails), findsOneWidget);
     await tester.tapAt(const Offset(400, 10));
     await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byType(ItemDetails), findsNothing);
     await tester.fling(find.byTooltip('Yes'), const Offset(0, -150), 900);
     await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.byType(ItemDetails), findsOneWidget);
     expect(backend.deck(StubBackend.demoGroupId).length, before);
+  });
+
+  testWidgets('details follow the finger up and down', (tester) async {
+    await signIn(tester);
+    final details = find.byType(ItemDetails);
+    double top() => tester.getTopLeft(details).dy;
+
+    var finger = await tester.startGesture(
+      tester.getCenter(find.byType(Dismissible)),
+    );
+    await finger.moveBy(const Offset(0, -40));
+    await tester.pump();
+    await finger.moveBy(const Offset(0, -10));
+    await tester.pump();
+    // The second frame knows the panel's real height.
+    await tester.pump();
+    // Only just peeking in, while the finger is still down.
+    final low = top();
+    expect(low, greaterThan(500));
+    await finger.moveBy(const Offset(0, -80));
+    await tester.pump();
+    expect(top(), moreOrLessEquals(low - 80, epsilon: 0.5));
+    await finger.moveBy(const Offset(0, 30));
+    await tester.pump();
+    expect(top(), moreOrLessEquals(low - 50, epsilon: 0.5));
+
+    // Let go early after a pause: it drops back.
+    await finger.moveBy(const Offset(0, 40));
+    await tester.pump(const Duration(seconds: 1));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(details, findsNothing);
+
+    // Pulled up fully, it can be dragged down again, or closed with Back.
+    Future<void> open() async {
+      await tester.fling(find.byType(Dismissible), const Offset(0, -200), 900);
+      await tester.pumpAndSettle();
+      expect(details, findsOneWidget);
+    }
+
+    await open();
+    final high = top();
+    finger = await tester.startGesture(Offset(400, high + 50));
+    await finger.moveBy(const Offset(0, 40));
+    await finger.moveBy(const Offset(0, 60));
+    await tester.pump();
+    expect(top(), greaterThan(high + 50));
+    await finger.moveBy(const Offset(0, 100));
+    await tester.pump(const Duration(seconds: 1));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(details, findsNothing);
+
+    await open();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(details, findsNothing);
+    expect(find.text('Discover'), findsOneWidget);
   });
 
   testWidgets('the heart and cross sit on the image', (tester) async {
@@ -192,7 +311,9 @@ void main() {
     final backend = StubBackend();
     await backend.register('Me', 'me@example.com', 'secret1');
     await backend.signOut();
-    await tester.pumpWidget(TravelrApp(backend: backend));
+    await tester.pumpWidget(
+      TravelrApp(backend: backend, theme: ThemeSetting()),
+    );
     final email = find.byKey(const ValueKey('Email'));
     final password = find.byKey(const ValueKey('Password'));
     String typed() => tester.widget<TextField>(password).controller!.text;
@@ -297,7 +418,7 @@ void main() {
       await signIn(tester);
       await tester.fling(find.byType(Dismissible), const Offset(0, -200), 900);
       await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(ItemDetails), findsOneWidget);
       await tester.tapAt(const Offset(180, 10));
       await tester.pumpAndSettle();
       for (final tab in ['Profile', 'Groups']) {

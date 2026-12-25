@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/backend.dart';
@@ -36,7 +37,8 @@ class _Field {
 }
 
 class _AuthScreenState extends State<AuthScreen> {
-  static final _theme = buildTheme(accent: AppColors.charcoal);
+  static final _light = buildSignInTheme(Brightness.light);
+  static final _dark = buildSignInTheme(Brightness.dark);
 
   final _name = _Field('Name', 'Enter your name', (v) => v.isNotEmpty);
   final _email = _Field(
@@ -168,41 +170,49 @@ class _AuthScreenState extends State<AuthScreen> {
   };
 
   @override
-  Widget build(BuildContext context) => Theme(
-    data: _theme,
-    child: Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
-                const Text(
-                  'Travelr',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 36,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.charcoal,
-                  ),
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final theme = dark ? _dark : _light;
+    return Theme(
+      data: theme,
+      // There is no app bar here to keep the status bar icons readable.
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+        child: Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 12,
+                  children: [
+                    Text(
+                      'Travelr',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 36,
+                        fontWeight: FontWeight.w700,
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                    ..._step(context),
+                    if (_backend.authStep != AuthStep.signedOut)
+                      TextButton(
+                        onPressed: () {
+                          _code.controller.clear();
+                          _invalid = {};
+                          attempt(context, _backend.signOut);
+                        },
+                        child: const Text('Start over'),
+                      ),
+                  ],
                 ),
-                ..._step(context),
-                if (_backend.authStep != AuthStep.signedOut)
-                  TextButton(
-                    onPressed: () {
-                      _code.controller.clear();
-                      _invalid = {};
-                      attempt(context, _backend.signOut);
-                    },
-                    child: const Text('Start over'),
-                  ),
-              ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

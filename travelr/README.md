@@ -2,7 +2,8 @@
 
 Group trip planning: swipe, match, Smart Plan. See [specs/](specs/initial-design.md).
 
-The app runs on an in-memory stub (`lib/data/stub_backend.dart`), so data is lost on restart.
+The app runs on an in-memory stub (`lib/data/stub_backend.dart`), so data is lost on restart,
+except who is signed in.
 
 ```
 flutter run

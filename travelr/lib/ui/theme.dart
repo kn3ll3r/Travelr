@@ -2,50 +2,84 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
 
-/// Colors sampled from specs/appMainPages.jpeg.
+/// Fixed colors. Those that depend on light or dark mode come from
+/// [ThemeColors], including the red.
 abstract final class AppColors {
-  static const page = Color(0xFFF7F7F7);
-  static const surface = Color(0xFFFCFCFC);
-  static const divider = Color(0xFFE6E7E9);
-  static const ink = Color(0xFF1D1F23);
-  static const muted = Color(0xFF63676E);
   static const coral = Color(0xFFF95F62);
-  static const softCoral = Color(0xFFFCE5E1);
-  static const softGrey = Color(0xFFEAEBED);
+
+  /// Coral for dark mode, where the full one glares.
+  static const mutedCoral = Color(0xFFBF6A6B);
   static const teal = Color(0xFF26A095);
 
-  /// Neutral sign-in accent, so nothing there reads as an error or a success.
-  static const charcoal = Color(0xFF30353D);
   static const like = Color(0xFF2EB19C);
 
-  /// Swipe floods, stronger than the category colors they cover.
+  /// Swipe tints.
   static const swipeYes = Color(0xFF12A150);
-  static const swipeNo = Color(0xFFE02F35);
   static const slate = Color(0xFF6F7F9B);
   static const amber = Color(0xFFE09A3A);
-  static const gradient = LinearGradient(
-    colors: [Color(0xFFFB606F), Color(0xFFF98363)],
+}
+
+extension ThemeColors on BuildContext {
+  /// The roles [buildTheme] fills in: `surface` is the page and
+  /// `surfaceContainerLow` a card, `onSurfaceVariant` is quiet text,
+  /// `outlineVariant` a divider, and `primaryContainer` a soft accent fill.
+  ColorScheme get colors => Theme.of(this).colorScheme;
+
+  bool get isDark => Theme.of(this).brightness == Brightness.dark;
+
+  LinearGradient get accentGradient => LinearGradient(
+    colors: isDark
+        ? const [Color(0xFFBC636B), Color(0xFFBE7B67)]
+        : const [Color(0xFFFB606F), Color(0xFFF98363)],
+  );
+
+  /// The tint for a "no" swipe.
+  Color get swipeNo => Color(isDark ? 0xFFA8484C : 0xFFE02F35);
+
+  Color categoryColor(ItemCategory category) => switch (category) {
+    ItemCategory.hotel => colors.primary,
+    ItemCategory.attraction => AppColors.teal,
+    ItemCategory.restaurant => AppColors.amber,
+    ItemCategory.car => AppColors.slate,
+  };
+}
+
+ColorScheme _scheme(Brightness brightness, Color accent, Color onAccent) {
+  final dark = brightness == Brightness.dark;
+  Color pick(int light, int night) => Color(dark ? night : light);
+  return ColorScheme.fromSeed(
+    seedColor: accent,
+    brightness: brightness,
+    primary: accent,
+    onPrimary: onAccent,
+    primaryContainer: pick(0xFFFCE5E1, 0xFF3E2C2D),
+    secondary: AppColors.teal,
+    surface: pick(0xFFF7F7F7, 0xFF121417),
+    surfaceContainerLow: pick(0xFFFCFCFC, 0xFF1C1F24),
+    surfaceContainerHigh: pick(0xFFEAEBED, 0xFF2A2E34),
+    onSurface: pick(0xFF1D1F23, 0xFFECEDEF),
+    onSurfaceVariant: pick(0xFF63676E, 0xFFA6ABB3),
+    outlineVariant: pick(0xFFE6E7E9, 0xFF30343A),
   );
 }
 
-Color categoryColor(ItemCategory category) => switch (category) {
-  ItemCategory.hotel => AppColors.coral,
-  ItemCategory.attraction => AppColors.teal,
-  ItemCategory.restaurant => AppColors.amber,
-  ItemCategory.car => AppColors.slate,
-};
+ThemeData buildTheme(Brightness brightness) => _theme(
+  _scheme(
+    brightness,
+    brightness == Brightness.dark ? AppColors.mutedCoral : AppColors.coral,
+    Colors.white,
+  ),
+);
 
-ThemeData buildTheme({Color accent = AppColors.coral}) {
-  final scheme = ColorScheme.fromSeed(
-    seedColor: accent,
-    primary: accent,
-    onPrimary: Colors.white,
-    secondary: AppColors.teal,
-    surface: AppColors.page,
-    onSurface: AppColors.ink,
-    onSurfaceVariant: AppColors.muted,
-    outlineVariant: AppColors.divider,
-  );
+/// Sign-in uses a neutral accent, so nothing there reads as an error or a
+/// success.
+ThemeData buildSignInTheme(Brightness brightness) => _theme(
+  brightness == Brightness.dark
+      ? _scheme(brightness, const Color(0xFFDADDE2), const Color(0xFF1D1F23))
+      : _scheme(brightness, const Color(0xFF30353D), Colors.white),
+);
+
+ThemeData _theme(ColorScheme scheme) {
   const buttonSize = Size(64, 48);
   // Start from the default text styles, which carry the platform's font.
   final text = ThemeData(colorScheme: scheme).textTheme;
@@ -60,20 +94,20 @@ ThemeData buildTheme({Color accent = AppColors.coral}) {
       );
   return ThemeData(
     colorScheme: scheme,
-    scaffoldBackgroundColor: AppColors.page,
+    scaffoldBackgroundColor: scheme.surface,
     appBarTheme: AppBarThemeData(
-      backgroundColor: AppColors.page,
+      backgroundColor: scheme.surface,
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
       centerTitle: false,
       titleTextStyle: text.titleLarge!.copyWith(
-        color: AppColors.ink,
+        color: scheme.onSurface,
         fontSize: 20,
         fontWeight: FontWeight.w700,
       ),
     ),
     cardTheme: CardThemeData(
-      color: AppColors.surface,
+      color: scheme.surfaceContainerLow,
       surfaceTintColor: Colors.transparent,
       elevation: 2,
       shadowColor: Colors.black26,
@@ -81,11 +115,11 @@ ThemeData buildTheme({Color accent = AppColors.coral}) {
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: AppColors.divider),
+        side: BorderSide(color: scheme.outlineVariant),
       ),
     ),
-    dividerTheme: const DividerThemeData(
-      color: AppColors.divider,
+    dividerTheme: DividerThemeData(
+      color: scheme.outlineVariant,
       thickness: 1,
       space: 1,
     ),
@@ -99,33 +133,33 @@ ThemeData buildTheme({Color accent = AppColors.coral}) {
       style: OutlinedButton.styleFrom(
         minimumSize: buttonSize,
         textStyle: buttonText,
-        foregroundColor: AppColors.ink,
-        backgroundColor: AppColors.surface,
-        side: const BorderSide(color: AppColors.divider),
+        foregroundColor: scheme.onSurface,
+        backgroundColor: scheme.surfaceContainerLow,
+        side: BorderSide(color: scheme.outlineVariant),
       ),
     ),
-    floatingActionButtonTheme: const FloatingActionButtonThemeData(
-      backgroundColor: AppColors.coral,
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      backgroundColor: scheme.primary,
       foregroundColor: Colors.white,
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: AppColors.surface,
-      selectedColor: AppColors.softCoral,
-      checkmarkColor: AppColors.coral,
-      side: const BorderSide(color: AppColors.divider),
+      backgroundColor: scheme.surfaceContainerLow,
+      selectedColor: scheme.primaryContainer,
+      checkmarkColor: scheme.primary,
+      side: BorderSide(color: scheme.outlineVariant),
       shape: const StadiumBorder(),
     ),
     textSelectionTheme: TextSelectionThemeData(
-      cursorColor: accent,
-      selectionHandleColor: accent,
-      selectionColor: accent.withValues(alpha: 0.25),
+      cursorColor: scheme.primary,
+      selectionHandleColor: scheme.primary,
+      selectionColor: scheme.primary.withValues(alpha: 0.25),
     ),
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
-      fillColor: AppColors.surface,
-      border: border(AppColors.divider),
-      enabledBorder: border(AppColors.divider),
-      focusedBorder: border(accent, 2),
+      fillColor: scheme.surfaceContainerLow,
+      border: border(scheme.outlineVariant),
+      enabledBorder: border(scheme.outlineVariant),
+      focusedBorder: border(scheme.primary, 2),
     ),
   );
 }
@@ -146,11 +180,11 @@ class GradientPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      gradient: AppColors.gradient,
+      gradient: context.accentGradient,
       borderRadius: BorderRadius.circular(24),
       boxShadow: [
         BoxShadow(
-          color: AppColors.coral.withValues(alpha: 0.25),
+          color: context.colors.primary.withValues(alpha: 0.25),
           blurRadius: 6,
           offset: const Offset(0, 2),
         ),
