@@ -43,7 +43,7 @@ void main() {
     await tester.drag(find.byType(Dismissible), const Offset(600, 0));
     await tester.pumpAndSettle();
     expect(
-      backend.deck(StubBackend.demoGroupId).map((i) => i.id),
+      backend.deck(StubBackend.demoGroupId).items.map((i) => i.id),
       isNot(anyOf(contains('c1'), contains('c3'))),
     );
 
@@ -59,7 +59,7 @@ void main() {
     tester,
   ) async {
     final backend = await signIn(tester);
-    final before = backend.deck(StubBackend.demoGroupId).length;
+    final before = backend.deck(StubBackend.demoGroupId).items.length;
     // Sine of the card's rotation: positive leans right.
     double tilt() => tester
         .widget<Transform>(
@@ -88,7 +88,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tilt(), 0);
     }
-    expect(backend.deck(StubBackend.demoGroupId).length, before);
+    expect(backend.deck(StubBackend.demoGroupId).items.length, before);
   });
 
   testWidgets('dragging colors the side the card leans to', (tester) async {
@@ -128,7 +128,7 @@ void main() {
   ) async {
     final backend = await signIn(tester);
     for (final (tip, side) in [('Yes', 1), ('No', -1)]) {
-      final deck = backend.deck(StubBackend.demoGroupId);
+      final deck = backend.deck(StubBackend.demoGroupId).items;
       final card = find.byType(Dismissible);
       final start = tester.getCenter(card).dx;
       await tester.tap(find.byTooltip(tip));
@@ -144,7 +144,7 @@ void main() {
       await tester.tap(find.byTooltip(tip));
       await tester.pumpAndSettle();
       expect(
-        backend.deck(StubBackend.demoGroupId).map((i) => i.id),
+        backend.deck(StubBackend.demoGroupId).items.map((i) => i.id),
         deck.skip(1).map((i) => i.id),
       );
       expect(tester.getCenter(card).dx, start);
@@ -179,7 +179,7 @@ void main() {
 
   testWidgets('swiping up opens details, tapping does not', (tester) async {
     final backend = await signIn(tester);
-    final before = backend.deck(StubBackend.demoGroupId).length;
+    final before = backend.deck(StubBackend.demoGroupId).items.length;
     final card = find.byType(Dismissible);
 
     await tap(tester, card);
@@ -206,7 +206,7 @@ void main() {
     await tester.fling(find.byTooltip('Yes'), const Offset(0, -150), 900);
     await tester.pumpAndSettle();
     expect(find.byType(ItemDetails), findsOneWidget);
-    expect(backend.deck(StubBackend.demoGroupId).length, before);
+    expect(backend.deck(StubBackend.demoGroupId).items.length, before);
   });
 
   testWidgets('details follow the finger up and down', (tester) async {

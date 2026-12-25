@@ -35,20 +35,25 @@ Item _item(
   String id,
   ItemCategory category,
   String name,
-  double price,
-  double rating,
-  GeoPoint location, [
-  Set<String> tags = const {},
-]) => Item(
+  double? price,
+  double? rating,
+  GeoPoint location,
+  Set<String> tags, {
+  double? maxPrice,
+  List<String> morePhotos = const [],
+}) => Item(
   id: id,
   category: category,
   name: name,
-  price: price,
+  price: price == null ? null : Price(price, max: maxPrice),
   rating: rating,
   location: location,
   tags: tags,
   description: 'Sample listing for testing.',
-  image: 'assets/stub/$id.jpg',
+  photos: [
+    for (final photo in [id, ...morePhotos])
+      ItemPhoto('assets/stub/$photo.jpg'),
+  ],
 );
 
 Item _hotel(
@@ -57,8 +62,18 @@ Item _hotel(
   double price,
   double rating,
   GeoPoint at,
-  Set<String> tags,
-) => _item(id, ItemCategory.hotel, name, price, rating, at, tags);
+  Set<String> tags, {
+  List<String> morePhotos = const [],
+}) => _item(
+  id,
+  ItemCategory.hotel,
+  name,
+  price,
+  rating,
+  at,
+  tags,
+  morePhotos: morePhotos,
+);
 Item _car(String id, String name, double price, double rating, String tag) =>
     _item(
       id,
@@ -72,26 +87,42 @@ Item _car(String id, String name, double price, double rating, String tag) =>
 Item _food(
   String id,
   String name,
-  double price,
+  double? price,
   double rating,
   GeoPoint at,
-  Set<String> tags,
-) => _item(id, ItemCategory.restaurant, name, price, rating, at, tags);
+  Set<String> tags, {
+  double? maxPrice,
+}) => _item(
+  id,
+  ItemCategory.restaurant,
+  name,
+  price,
+  rating,
+  at,
+  tags,
+  maxPrice: maxPrice,
+);
 Item _see(
   String id,
   String name,
   double price,
-  double rating,
+  double? rating,
   GeoPoint at,
   String tag,
 ) => _item(id, ItemCategory.attraction, name, price, rating, at, {tag});
 
+/// A few have gaps, as real listings do: several photos (h1), a price range
+/// (r2), no price (r4) and no rating (a21).
 final sampleItems = <Item>[
-  _hotel('h1', 'Azure Cliff Hotel', 245, 4.9, _positano, {
-    'Pool',
-    'Sea view',
-    'Luxury',
-  }),
+  _hotel(
+    'h1',
+    'Azure Cliff Hotel',
+    245,
+    4.9,
+    _positano,
+    {'Pool', 'Sea view', 'Luxury'},
+    morePhotos: ['a1', 'a8'],
+  ),
   _hotel('h2', 'Lemon Grove Inn', 150, 4.6, _amalfi, {'Garden'}),
   _hotel('h3', 'Villa Belvedere', 310, 4.8, _ravello, {
     'Garden',
@@ -105,12 +136,12 @@ final sampleItems = <Item>[
   _car('c3', 'Jeep Renegade', 72, 4.5, 'SUV'),
   _car('c4', 'Seven-seat van', 110, 4.3, 'Van'),
   _food('r1', 'Trattoria del Porto', 35, 4.6, _amalfi, {'Traditional'}),
-  _food('r2', 'La Terrazza Gialla', 70, 4.8, _positano, {
+  _food('r2', 'La Terrazza Gialla', 50, 4.8, _positano, {
     'Fine dining',
     'Seafood',
-  }),
+  }, maxPrice: 90),
   _food('r3', 'Pizzeria Nonna Rosa', 18, 4.5, _sorrento, {'Pizza'}),
-  _food('r4', 'Giardino di Ravello', 55, 4.7, _ravello, {'Fine dining'}),
+  _food('r4', 'Giardino di Ravello', null, 4.7, _ravello, {'Fine dining'}),
   _food('r5', 'Scoglio Blu', 45, 4.4, _praiano, {'Seafood'}),
   _food('r6', 'Forno Antico', 15, 4.3, _pompeii, {'Pizza', 'Traditional'}),
   _food('r7', 'Faraglioni Table', 85, 4.6, _capri, {'Fine dining', 'Seafood'}),
@@ -134,7 +165,7 @@ final sampleItems = <Item>[
   _see('a18', 'Monte Solaro chairlift', 14, 4.7, _capri, 'Nature'),
   _see('a19', 'Herculaneum', 16, 4.7, _pompeii, 'History'),
   _see('a20', 'Beach club evening', 40, 4.0, _positano, 'Nightlife'),
-  _see('a21', 'Coral and Cameo Museum', 5, 3.9, _ravello, 'Museums'),
+  _see('a21', 'Coral and Cameo Museum', 5, null, _ravello, 'Museums'),
   _see('a22', 'Ravello Festival concert', 45, 4.6, _ravello, 'Nightlife'),
   _see('a23', 'Minori Roman villa', 0, 4.1, _amalfi, 'History'),
 ];

@@ -19,12 +19,12 @@ class PlanScreen extends StatefulWidget {
 }
 
 class _PlanScreenState extends State<PlanScreen> {
-  late final _plan = widget.backend.smartPlan(widget.groupId);
+  late var _plan = widget.backend.smartPlan(widget.groupId);
   late final _settings = widget.backend.group(widget.groupId)?.settings;
   late final _name = _settings?.name ?? 'Trip';
 
   String _summary(TripPlan plan) => [
-    '$_name: ${plan.days.length} days, about \$${plan.totalCost.round()}',
+    '$_name: ${plan.days.length} days, about ${plan.totalLabel}',
     if (plan.hotel case final hotel?) 'Hotel: ${hotel.name}',
     if (plan.car case final car?) 'Car: ${car.name}',
     for (final (i, day) in plan.days.indexed)
@@ -67,8 +67,15 @@ class _PlanScreenState extends State<PlanScreen> {
               ),
           ],
         ),
-        body: snapshot.hasError
-            ? Center(child: Text('${snapshot.error}'))
+        body: snapshot.connectionState != ConnectionState.done
+            ? const Center(child: CircularProgressIndicator())
+            : snapshot.hasError
+            ? LoadError(
+                error: snapshot.error,
+                onRetry: () => setState(() {
+                  _plan = widget.backend.smartPlan(widget.groupId);
+                }),
+              )
             : plan == null
             ? const Center(child: CircularProgressIndicator())
             : _body(context, plan),
@@ -158,7 +165,7 @@ class _PlanScreenState extends State<PlanScreen> {
                   const VerticalDivider(width: 1),
                   stat('${plan.days.length} days', 'Duration'),
                   const VerticalDivider(width: 1),
-                  stat('\$${plan.totalCost.round()}', 'Est. total'),
+                  stat(plan.totalLabel, 'Est. total'),
                 ],
               ),
             ),
@@ -168,8 +175,8 @@ class _PlanScreenState extends State<PlanScreen> {
           ListTile(
             leading: const Icon(Icons.warning_amber),
             title: Text(
-              'Over the \$${plan.priceLimit.round()} limit by '
-              '\$${plan.overBy.ceil()}',
+              'Over the ${formatMoney(plan.priceLimit, plan.currency)} limit '
+              'by ${formatMoney(plan.overBy.ceil(), plan.currency)}',
             ),
           ),
         for (final change in plan.changes)

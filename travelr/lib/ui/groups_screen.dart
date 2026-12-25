@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/backend.dart';
+import '../models.dart';
 import 'group_form_screen.dart';
 import 'group_screen.dart';
 import 'theme.dart';
@@ -25,7 +26,9 @@ class GroupsScreen extends StatelessWidget {
       builder: (context, _) => ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
         children: [
-          for (final group in backend.myGroups)
+          if (backend.myGroups == null)
+            const Center(child: CircularProgressIndicator()),
+          for (final group in backend.myGroups ?? const <Group>[])
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Card(

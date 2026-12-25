@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/backend.dart';
-import '../data/stub_backend.dart';
+import '../data/demo_tools.dart';
 import 'common.dart';
 import 'theme.dart';
 
@@ -70,6 +70,9 @@ class _AuthScreenState extends State<AuthScreen> {
   var _invalid = <_Field>{};
   var _registering = false;
 
+  /// A call is on its way, so the buttons wait.
+  var _busy = false;
+
   Backend get _backend => widget.backend;
 
   @override
@@ -78,6 +81,13 @@ class _AuthScreenState extends State<AuthScreen> {
       f.controller.dispose();
     }
     super.dispose();
+  }
+
+  Future<bool> _run(Future<void> Function() action) async {
+    setState(() => _busy = true);
+    final done = await attempt(context, action);
+    if (mounted) setState(() => _busy = false);
+    return done;
   }
 
   /// Drops old errors, then runs [action] if the [fields] are valid. The
@@ -93,7 +103,7 @@ class _AuthScreenState extends State<AuthScreen> {
           if (!f.valid(f.text.trim())) f,
       },
     );
-    if (_invalid.isEmpty && await attempt(context, action)) return;
+    if (_invalid.isEmpty && await _run(action)) return;
     if (mounted) _password.controller.clear();
   }
 
@@ -113,23 +123,26 @@ class _AuthScreenState extends State<AuthScreen> {
   );
 
   List<Widget> _step(BuildContext context) => switch (_backend.authStep) {
-    AuthStep.signedOut || AuthStep.signedIn => [
+    AuthStep.loading || AuthStep.signedOut || AuthStep.signedIn => [
       if (_registering) _input(_name),
       _input(_email),
       _input(_password),
       FilledButton(
-        onPressed: () => _submit(
-          [if (_registering) _name, _email, _password],
-          () => _registering
-              ? _backend.register(_name.text, _email.text, _password.text)
-              : _backend.signIn(_email.text, _password.text),
-        ),
+        onPressed: _busy
+            ? null
+            : () => _submit(
+                [if (_registering) _name, _email, _password],
+                () => _registering
+                    ? _backend.register(_name.text, _email.text, _password.text)
+                    : _backend.signIn(_email.text, _password.text),
+              ),
         child: Text(_registering ? 'Create account' : 'Sign in'),
       ),
       for (final provider in ['Google', 'Apple'])
         OutlinedButton(
-          onPressed: () =>
-              attempt(context, () => _backend.signInWithProvider(provider)),
+          onPressed: _busy
+              ? null
+              : () => _run(() => _backend.signInWithProvider(provider)),
           child: Text('Continue with $provider'),
         ),
       TextButton(
@@ -145,7 +158,7 @@ class _AuthScreenState extends State<AuthScreen> {
     AuthStep.verifyEmail => [
       const Text('Open the link we emailed you to verify your address.'),
       FilledButton(
-        onPressed: () => attempt(context, _backend.confirmEmail),
+        onPressed: _busy ? null : () => _run(_backend.confirmEmail),
         child: const Text("I've verified my email"),
       ),
     ],
@@ -153,17 +166,22 @@ class _AuthScreenState extends State<AuthScreen> {
       const Text('Add a phone number for two-factor sign-in.'),
       _input(_phone),
       FilledButton(
-        onPressed: () =>
-            _submit([_phone], () => _backend.enrollPhone(_phone.text)),
+        onPressed: _busy
+            ? null
+            : () => _submit([_phone], () => _backend.enrollPhone(_phone.text)),
         child: const Text('Send code'),
       ),
     ],
     AuthStep.enterCode => [
-      const Text('Test mode: no SMS is sent. Use ${StubBackend.smsCode}.'),
+      Text(switch (_backend) {
+        final DemoTools demo => demo.codeHint,
+        _ => 'Enter the code we sent to your phone.',
+      }),
       _input(_code),
       FilledButton(
-        onPressed: () =>
-            _submit([_code], () => _backend.submitCode(_code.text)),
+        onPressed: _busy
+            ? null
+            : () => _submit([_code], () => _backend.submitCode(_code.text)),
         child: const Text('Verify'),
       ),
     ],

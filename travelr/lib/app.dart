@@ -31,9 +31,13 @@ class TravelrApp extends StatelessWidget {
     ),
     child: ListenableBuilder(
       listenable: backend,
-      builder: (context, _) => backend.authStep == AuthStep.signedIn
-          ? _Home(backend: backend, theme: theme)
-          : AuthScreen(backend: backend),
+      builder: (context, _) => switch (backend.authStep) {
+        AuthStep.loading => const Scaffold(
+          body: Center(child: CircularProgressIndicator()),
+        ),
+        AuthStep.signedIn => _Home(backend: backend, theme: theme),
+        _ => AuthScreen(backend: backend),
+      },
     ),
   );
 }

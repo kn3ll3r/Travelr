@@ -17,6 +17,14 @@ Future<StubBackend> signedIn([String email = 'me@example.com']) async {
   return backend;
 }
 
+/// Everything left to swipe, fetched to the end.
+Future<List<Item>> fullDeck(StubBackend backend) async {
+  while (backend.deck(demo).hasMore) {
+    await backend.loadDeck(demo);
+  }
+  return backend.deck(demo).items;
+}
+
 void main() {
   test('nothing is readable before the SMS code', () async {
     final backend = StubBackend();
@@ -34,37 +42,60 @@ void main() {
 
   test('matches sort by votes then rating and page by 20', () async {
     final backend = await signedIn();
-    for (final item in backend.deck(demo)) {
+    for (final item in await fullDeck(backend)) {
       await backend.swipe(demo, item.id, liked: true);
     }
     const see = ItemCategory.attraction;
     final first = await backend.matches(demo, category: see);
-    final second = await backend.matches(demo, category: see, offset: 20);
-    expect(first, hasLength(20));
-    expect(second, hasLength(3));
-    expect(first.first.item.id, 'a1');
-    final all = [...first, ...second];
+    final second = await backend.matches(
+      demo,
+      category: see,
+      after: first.next,
+    );
+    expect(first.matches, hasLength(20));
+    expect(first.matches.first.item.id, 'a1');
+    expect(second.matches, hasLength(3));
+    expect(second.next, isNull);
+  });
+
+  test('match pages cover everything once, in order', () async {
+    final backend = await signedIn();
+    for (final item in await fullDeck(backend)) {
+      await backend.swipe(demo, item.id, liked: true);
+    }
+    final all = <ItemMatch>[];
+    Object? next;
+    do {
+      final page = await backend.matches(demo, after: next, limit: 7);
+      all.addAll(page.matches);
+      next = page.next;
+    } while (next != null);
+    expect(all.map((m) => m.item.id).toSet(), hasLength(sampleItems.length));
+    expect(all, hasLength(sampleItems.length));
     for (var i = 1; i < all.length; i++) {
       final (a, b) = (all[i - 1], all[i]);
       expect(a.yesCount, greaterThanOrEqualTo(b.yesCount));
       if (a.yesCount == b.yesCount) {
-        expect(a.item.rating, greaterThanOrEqualTo(b.item.rating));
+        expect(a.item.rating ?? 0, greaterThanOrEqualTo(b.item.rating ?? 0));
       }
     }
   });
 
   test('preferences reorder the deck without changing it', () async {
     final backend = await signedIn();
-    final before = backend.deck(demo).map((i) => i.id).toList();
+    final before = (await fullDeck(backend)).map((i) => i.id).toList();
     await backend.savePreferences({'Museums'});
-    final after = backend.deck(demo);
+    final after = await fullDeck(backend);
     expect(after.first.tags, contains('Museums'));
     expect(after.map((i) => i.id), unorderedEquals(before));
   });
 
   test('every sample item has a photo, and every option matches one', () {
     for (final item in sampleItems) {
-      expect(File(item.image!).existsSync(), isTrue, reason: item.image);
+      expect(item.photos, isNotEmpty);
+      for (final photo in item.photos) {
+        expect(File(photo.location).existsSync(), isTrue, reason: item.id);
+      }
     }
     for (final MapEntry(key: category, value: options)
         in samplePreferences.entries) {
@@ -97,7 +128,7 @@ void main() {
     expect(second.authStep, AuthStep.signedIn);
     expect(second.currentUser!.email, 'me@example.com');
     expect(second.currentUser!.preferences, {'Pool'});
-    expect(second.deck(demo), isNotEmpty);
+    expect(await fullDeck(second), isNotEmpty);
 
     await second.signOut();
     expect((await StubBackend.open()).authStep, AuthStep.signedOut);
@@ -107,13 +138,33 @@ void main() {
     expect(second.authStep, AuthStep.signedIn);
   });
 
+  test('the deck arrives in batches that never move the top card', () async {
+    final backend = await signedIn();
+    expect(backend.deck(demo).items, isEmpty);
+    expect(backend.deck(demo).hasMore, isTrue);
+    await backend.loadDeck(demo, categories: {ItemCategory.car});
+    final first = backend.deck(demo).items.map((i) => i.id).toList();
+    expect(first, hasLength(4));
+    await backend.loadDeck(demo);
+    final ids = backend.deck(demo).items.map((i) => i.id).toList();
+    expect(ids, hasLength(14));
+    expect(ids.take(4), first);
+  });
+
   test('undo restores the card', () async {
     final backend = await signedIn();
-    final top = backend.deck(demo).first;
+    await backend.loadDeck(demo);
+    final top = backend.deck(demo).items.first;
     await backend.swipe(demo, top.id, liked: true);
     await backend.undoSwipe(demo);
-    expect(backend.deck(demo).first.id, top.id);
+    expect(backend.deck(demo).items.first.id, top.id);
     expect(backend.canUndo(demo), isFalse);
+
+    // Even when the deck was started over in between.
+    await backend.swipe(demo, top.id, liked: true);
+    await backend.savePreferences({'Museums'});
+    await backend.undoSwipe(demo);
+    expect(backend.deck(demo).items.single.id, top.id);
   });
 
   test('exit removes swipes, and only the owner can delete', () async {
@@ -126,7 +177,7 @@ void main() {
     expect(backend.group(demo), isNull);
     await backend.joinGroup('https://travelr.example/join/AMALFI24');
     final hotels = await backend.matches(demo, category: ItemCategory.hotel);
-    expect(hotels.map((m) => m.item.id), isNot(contains('h3')));
+    expect(hotels.matches.map((m) => m.item.id), isNot(contains('h3')));
   });
 
   test('an owner transfers before exiting or deleting the account', () async {

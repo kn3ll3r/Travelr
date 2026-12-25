@@ -22,10 +22,11 @@ class MatchListScreen extends StatefulWidget {
 }
 
 class _MatchListScreenState extends State<MatchListScreen> {
-  static const _pageSize = 20;
   final _matches = <ItemMatch>[];
+  Object? _next;
+  Object? _error;
   var _loading = false;
-  var _more = true;
+  var _done = false;
 
   @override
   void initState() {
@@ -37,21 +38,30 @@ class _MatchListScreenState extends State<MatchListScreen> {
   // subscribe to the query once Firestore is connected.
   Future<void> _load() async {
     if (_loading) return;
-    _loading = true;
-    await attempt(context, () async {
-      final page = await widget.backend.matches(
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    MatchPage? page;
+    Object? error;
+    try {
+      page = await widget.backend.matches(
         widget.groupId,
         category: widget.category,
-        offset: _matches.length,
-        limit: _pageSize,
+        after: _next,
       );
-      if (!mounted) return;
-      setState(() {
-        _matches.addAll(page);
-        _more = page.length == _pageSize;
-      });
+    } on Exception catch (e) {
+      error = e;
+    }
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _error = error;
+      if (page == null) return;
+      _matches.addAll(page.matches);
+      _next = page.next;
+      _done = page.next == null;
     });
-    _loading = false;
   }
 
   @override
@@ -59,19 +69,26 @@ class _MatchListScreenState extends State<MatchListScreen> {
     appBar: AppBar(title: Text(widget.category.label)),
     body: ListView.builder(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-      itemCount: _matches.length + (_more ? 1 : 0),
+      itemCount: _matches.length + (_done ? 0 : 1),
       itemBuilder: (context, i) {
         if (i == _matches.length) {
-          return TextButton(onPressed: _load, child: const Text('Load more'));
+          if (_error case final error?) {
+            return LoadError(error: error, onRetry: _load);
+          }
+          return _loading
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(12),
+                    child: CircularProgressIndicator(),
+                  ),
+                )
+              : TextButton(onPressed: _load, child: const Text('Load more'));
         }
         final ItemMatch(:item, :yesCount) = _matches[i];
         return Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: Card(
-            child: ItemTile(
-              item,
-              subtitle: '$yesCount yes • ★ ${item.rating} • ${item.priceLabel}',
-            ),
+            child: ItemTile(item, subtitle: '$yesCount yes • ${item.summary}'),
           ),
         );
       },

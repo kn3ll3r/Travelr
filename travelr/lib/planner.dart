@@ -24,7 +24,18 @@ TripPlan planTrip({
   required int members,
   required double priceLimit,
   required GeoPoint airport,
+  String currency = 'USD',
 }) {
+  final soldOut = matches.where((m) => m.item.soldOut).length;
+  matches = [
+    for (final m in matches)
+      if (!m.item.soldOut) m,
+  ];
+
+  // Null when unknown. An amount in another currency can't be added up either.
+  double? priceOf(Item i) =>
+      i.price?.currency == currency ? i.price!.estimate : null;
+
   final votes = {for (final m in matches) m.item.id: m.yesCount};
   List<Item> of(ItemCategory c) {
     final list = [
@@ -33,7 +44,7 @@ TripPlan planTrip({
     ];
     list.sort((a, b) {
       final byVotes = votes[b.id]!.compareTo(votes[a.id]!);
-      return byVotes != 0 ? byVotes : b.rating.compareTo(a.rating);
+      return byVotes != 0 ? byVotes : (b.rating ?? 0).compareTo(a.rating ?? 0);
     });
     return list;
   }
@@ -56,11 +67,12 @@ TripPlan planTrip({
                   .map((a) => distanceKm(h.location, a.location))
                   .reduce((x, y) => x + y) /
               attractions.length;
-    final maxPrice = hotels.map((h) => h.price).reduce(max);
+    final maxPrice = hotels.map((h) => priceOf(h) ?? 0).reduce(max);
     final maxFar = hotels.map(far).reduce(max);
     double score(Item h) =>
         votes[h.id]! -
-        0.4 * (maxPrice == 0 ? 0 : h.price / maxPrice) -
+        // An unknown price counts as the highest, so it never wins on price.
+        0.4 * (maxPrice == 0 ? 0 : (priceOf(h) ?? maxPrice) / maxPrice) -
         0.4 * (maxFar == 0 ? 0 : far(h) / maxFar);
     hotel = hotels.reduce((a, b) => score(b) > score(a) ? b : a);
   }
@@ -100,16 +112,15 @@ TripPlan planTrip({
   }
 
   final rooms = (members / 2).ceil();
-  double cost(Item i) => switch (i.category) {
-    ItemCategory.hotel => i.price * rooms * (days - 1),
-    ItemCategory.car => i.price * days,
-    ItemCategory.attraction || ItemCategory.restaurant => i.price * members,
-  };
-  double total() => [
-    ?hotel,
-    ?car,
-    for (final day in plan) ...day,
-  ].fold(0, (sum, i) => sum + cost(i));
+  double cost(Item i) =>
+      (priceOf(i) ?? 0) *
+      switch (i.category) {
+        ItemCategory.hotel => rooms * (days - 1),
+        ItemCategory.car => days,
+        ItemCategory.attraction || ItemCategory.restaurant => members,
+      };
+  List<Item> chosen() => [?hotel, ?car, for (final day in plan) ...day];
+  double total() => chosen().fold(0, (sum, i) => sum + cost(i));
 
   // Over the limit: swap in cheaper matches, losing as few votes as possible.
   final changes = <String>[];
@@ -124,6 +135,8 @@ TripPlan planTrip({
         for (final m in matches)
           if (m.item.category == old.category &&
               !used.contains(m.item.id) &&
+              // Not a saving if nobody knows what it costs.
+              priceOf(m.item) != null &&
               cost(m.item) < cost(old))
             (old, m.item),
     ];
@@ -168,6 +181,18 @@ TripPlan planTrip({
     km += distanceKm(here, start);
   }
 
+  final unpriced = chosen().where((i) => priceOf(i) == null).length;
+  if (unpriced > 0) {
+    notes.add(
+      unpriced == 1
+          ? '1 price is unknown, so the total will be higher.'
+          : '$unpriced prices are unknown, so the total will be higher.',
+    );
+  }
+  if (soldOut > 0) {
+    notes.add('$soldOut matched but sold out on your dates.');
+  }
+
   return TripPlan(
     days: plan,
     hotel: hotel,
@@ -178,5 +203,7 @@ TripPlan planTrip({
     changes: changes,
     notes: notes,
     airport: airport,
+    currency: currency,
+    unpriced: unpriced,
   );
 }

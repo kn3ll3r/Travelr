@@ -29,10 +29,60 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   String? _topId;
   var _topCard = GlobalKey<_SwipeCardState>();
 
+  /// Votes on their way to the server, as "group/item". Their cards are hidden
+  /// meanwhile, and come back if the vote fails.
+  final _voting = <String>{};
+  var _undoing = false;
+
+  /// Fetches more once fewer cards than this are left.
+  static const _low = 4;
+  var _loading = false;
+  Object? _loadError;
+
   Backend get _backend => widget.backend;
+
+  Future<void> _load(String groupId, Set<ItemCategory> categories) async {
+    if (!mounted) return;
+    Object? error;
+    try {
+      await _backend.loadDeck(groupId, categories: categories);
+    } on Exception catch (e) {
+      error = e;
+    }
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _loadError = error;
+    });
+  }
+
+  Future<void> _vote(String groupId, String itemId, bool liked) async {
+    final vote = '$groupId/$itemId';
+    setState(() {
+      _voting.add(vote);
+      _loadError = null;
+    });
+    final saved = await attempt(
+      context,
+      () => _backend.swipe(groupId, itemId, liked: liked),
+    );
+    _voting.remove(vote);
+    if (!mounted) return;
+    setState(() {
+      // A fresh card, since the old one has left the screen.
+      if (!saved) _topId = null;
+    });
+  }
+
+  Future<void> _undo(String groupId) async {
+    setState(() => _undoing = true);
+    await attempt(context, () => _backend.undoSwipe(groupId));
+    if (mounted) setState(() => _undoing = false);
+  }
 
   /// "All" stands alone; picking every category one by one turns into it.
   void _toggle(ItemCategory? category) => setState(() {
+    _loadError = null;
     if (category == null) {
       _categories = {};
       return;
@@ -44,7 +94,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   @override
   Widget build(BuildContext context) {
     final groups = _backend.myGroups;
-    final group = _backend.group(_groupId ?? '') ?? groups.firstOrNull;
+    final group = _backend.group(_groupId ?? '') ?? groups?.firstOrNull;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Travelr'),
@@ -57,9 +107,12 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 isExpanded: true,
                 underline: const SizedBox(),
                 alignment: Alignment.centerRight,
-                onChanged: (id) => setState(() => _groupId = id),
+                onChanged: (id) => setState(() {
+                  _groupId = id;
+                  _loadError = null;
+                }),
                 items: [
-                  for (final g in groups)
+                  for (final g in groups ?? const <Group>[])
                     DropdownMenuItem(
                       value: g.id,
                       alignment: Alignment.centerRight,
@@ -78,7 +131,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           const SizedBox(width: 16),
         ],
       ),
-      body: group == null
+      body: groups == null
+          ? const Center(child: CircularProgressIndicator())
+          : group == null
           ? const Center(
               child: Text('Create or join a group to start swiping.'),
             )
@@ -87,7 +142,21 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   }
 
   Widget _deck(Group group) {
-    final deck = _backend.deck(group.id, categories: _categories);
+    final fetched = _backend.deck(group.id, categories: _categories);
+    final deck = [
+      for (final item in fetched.items)
+        if (!_voting.contains('${group.id}/${item.id}')) item,
+    ];
+    if (fetched.hasMore &&
+        deck.length < _low &&
+        !_loading &&
+        _loadError == null) {
+      _loading = true;
+      final categories = {..._categories};
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _load(group.id, categories),
+      );
+    }
     final top = deck.firstOrNull;
 
     final topId = '${group.id}/${top?.id}';
@@ -115,17 +184,22 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
               ),
             ],
             if (top == null)
-              const Center(child: Text('No more cards here.'))
+              if (_loadError case final error?)
+                LoadError(
+                  error: error,
+                  onRetry: () => setState(() => _loadError = null),
+                )
+              else if (fetched.hasMore || _voting.isNotEmpty)
+                const Center(child: CircularProgressIndicator())
+              else
+                const Center(child: Text('No more cards here.'))
             else
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: _SwipeCard(
                   key: card,
                   item: top,
-                  onSwiped: (liked) => attempt(
-                    context,
-                    () => _backend.swipe(group.id, top.id, liked: liked),
-                  ),
+                  onSwiped: (liked) => _vote(group.id, top.id, liked),
                 ),
               ),
             Positioned(
@@ -156,11 +230,11 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   _RoundButton(
                     tooltip: 'Undo',
                     icon: Icons.undo,
-                    onPressed: _backend.canUndo(group.id)
-                        ? () => attempt(
-                            context,
-                            () => _backend.undoSwipe(group.id),
-                          )
+                    onPressed:
+                        _backend.canUndo(group.id) &&
+                            !_undoing &&
+                            _voting.isEmpty
+                        ? () => _undo(group.id)
                         : null,
                   ),
                   _RoundButton(
@@ -309,8 +383,8 @@ class _SwipeCard extends StatefulWidget {
 
   final Item item;
 
-  /// Records the vote. False means it was refused.
-  final Future<bool> Function(bool liked) onSwiped;
+  /// Called once the card has left the screen. It has to be replaced then.
+  final void Function(bool liked) onSwiped;
 
   @override
   State<_SwipeCard> createState() => _SwipeCardState();
@@ -338,8 +412,7 @@ class _SwipeCardState extends State<_SwipeCard>
     if (_flight.value > 0 || _drag.value != 0) return;
     _side = liked ? 1 : -1;
     await _flight.forward();
-    if (!mounted) return;
-    if (!await widget.onSwiped(liked) && mounted) _flight.reset();
+    if (mounted) widget.onSwiped(liked);
   }
 
   @override
@@ -468,13 +541,25 @@ class _Card extends StatelessWidget {
           fontWeight: FontWeight.w700,
         ),
       ),
-      Text(
-        item.priceLabel,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 15,
-          fontWeight: FontWeight.w600,
-        ),
+      Row(
+        spacing: 8,
+        children: [
+          Expanded(
+            child: Text(
+              item.priceLabel,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (item.source case final source?)
+            Text(
+              source.provider,
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+        ],
       ),
       Row(
         spacing: 8,
@@ -482,7 +567,7 @@ class _Card extends StatelessWidget {
           _pill(
             Colors.white24,
             const Icon(Icons.star, size: 15, color: Color(0xFFFFB938)),
-            '${item.rating}',
+            item.ratingLabel,
           ),
           Expanded(
             child: Align(

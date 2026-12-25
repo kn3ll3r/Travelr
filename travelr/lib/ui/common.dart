@@ -1,12 +1,60 @@
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../data/backend.dart';
 import '../models.dart';
 import 'theme.dart';
 
-/// Runs a backend write and shows a refusal as a snack bar.
+/// What to tell the user when a backend call fails.
+String errorText(Object? error) => error is BackendException
+    ? error.message
+    : 'Could not reach the server. Check your connection and try again.';
+
+/// Opens a web page outside the app.
+Future<void> openLink(BuildContext context, String url) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final uri = Uri.tryParse(url);
+  try {
+    // Links come from providers, so nothing but web pages.
+    if (uri != null &&
+        uri.isScheme('https') &&
+        await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      return;
+    }
+  } on Exception catch (_) {
+    // No browser. Falls through to the message.
+  }
+  messenger.showSnackBar(
+    const SnackBar(content: Text('Could not open the link.')),
+  );
+}
+
+/// Stands in for content that failed to load.
+class LoadError extends StatelessWidget {
+  const LoadError({super.key, this.error, required this.onRetry});
+
+  final Object? error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          Text(errorText(error), textAlign: TextAlign.center),
+          TextButton(onPressed: onRetry, child: const Text('Try again')),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Runs a backend call and shows a failure as a snack bar.
 Future<bool> attempt(
   BuildContext context,
   Future<void> Function() action,
@@ -15,8 +63,8 @@ Future<bool> attempt(
   try {
     await action();
     return true;
-  } on BackendException catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text(e.message)));
+  } on Exception catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(errorText(e))));
     return false;
   }
 }
@@ -53,25 +101,32 @@ IconData categoryIcon(ItemCategory category) => switch (category) {
   ItemCategory.car => Icons.directions_car,
 };
 
-/// The item's photo, or a colored stand-in when it has none.
+/// The item's [photo], or its first one. A colored stand-in shows when there is
+/// none, and while it loads.
 class ItemImage extends StatelessWidget {
-  const ItemImage(this.item, {super.key, this.iconSize = 32});
+  const ItemImage(this.item, {super.key, this.photo, this.iconSize = 32});
 
   final Item item;
+  final ItemPhoto? photo;
   final double iconSize;
 
   @override
-  Widget build(BuildContext context) => switch (item.image) {
-    null => _standIn(context),
-    final image => Image.asset(
-      image,
+  Widget build(BuildContext context) {
+    final shown = photo ?? item.photos.firstOrNull;
+    if (shown == null) return _standIn(context);
+    return Image(
+      image: shown.onWeb
+          ? NetworkImage(shown.location)
+          : AssetImage(shown.location),
       fit: BoxFit.cover,
       width: double.infinity,
       height: double.infinity,
       excludeFromSemantics: true,
+      loadingBuilder: (_, image, progress) =>
+          progress == null ? image : _standIn(context),
       errorBuilder: (_, _, _) => _standIn(context),
-    ),
-  };
+    );
+  }
 
   Widget _standIn(BuildContext context) {
     // The category sets the color; the item shifts it slightly.
@@ -146,7 +201,7 @@ class ItemTile extends StatelessWidget {
       style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
     ),
     subtitle: Text(
-      subtitle ?? '${item.priceLabel} • ★ ${item.rating}',
+      subtitle ?? item.summary,
       style: TextStyle(fontSize: 13, color: context.colors.onSurfaceVariant),
     ),
     trailing: const Icon(Icons.arrow_outward, size: 20),
@@ -180,7 +235,7 @@ class ItemDetails extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       // Outside the scroll view, so there is always a part to drag down by.
-      SizedBox(height: 200, child: ItemImage(item, iconSize: 64)),
+      SizedBox(height: 200, child: _Photos(item)),
       Flexible(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
@@ -195,13 +250,88 @@ class ItemDetails extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              Text('${item.priceLabel} • ★ ${item.rating}'),
+              Text(item.summary),
               if (item.tags.isNotEmpty) Text(item.tags.join(', ')),
-              Text(item.description),
+              if (item.description.isNotEmpty) Text(item.description),
+              if (item.source case ItemSource(:final provider, :final url?))
+                OutlinedButton.icon(
+                  onPressed: () => openLink(context, url),
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  label: Text('View on $provider'),
+                ),
             ],
           ),
         ),
       ),
     ],
+  );
+}
+
+/// An item's photos side by side, each with the credit its author is owed.
+class _Photos extends StatefulWidget {
+  const _Photos(this.item);
+
+  final Item item;
+
+  @override
+  State<_Photos> createState() => _PhotosState();
+}
+
+class _PhotosState extends State<_Photos> {
+  var _page = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final photos = widget.item.photos;
+    if (photos.isEmpty) return ItemImage(widget.item, iconSize: 64);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        PageView(
+          onPageChanged: (page) => setState(() => _page = page),
+          children: [
+            for (final photo in photos)
+              ItemImage(widget.item, photo: photo, iconSize: 64),
+          ],
+        ),
+        if (photos[_page] case ItemPhoto(:final author?, :final authorUrl))
+          Positioned(
+            left: 8,
+            right: 72,
+            bottom: 8,
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              child: GestureDetector(
+                onTap: authorUrl == null
+                    ? null
+                    : () => openLink(context, authorUrl),
+                child: _label('Photo: $author'),
+              ),
+            ),
+          ),
+        if (photos.length > 1)
+          Positioned(
+            right: 8,
+            bottom: 8,
+            child: _label('${_page + 1} / ${photos.length}'),
+          ),
+      ],
+    );
+  }
+
+  Widget _label(String text) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Colors.black54,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(color: Colors.white, fontSize: 12),
+      ),
+    ),
   );
 }

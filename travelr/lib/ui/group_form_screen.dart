@@ -22,8 +22,10 @@ class _GroupFormScreenState extends State<GroupFormScreen> {
   late final _price = TextEditingController(
     text: _old?.priceLimit.round().toString(),
   );
-  late var _destination =
-      _old?.destination ?? widget.backend.destinations.first;
+  late Destination? _destination =
+      _old?.destination ?? widget.backend.destinations.firstOrNull;
+  late final _currency = _old?.currency ?? 'USD';
+  var _saving = false;
   late var _dates = _old == null
       ? null
       : DateTimeRange(start: _old.start, end: _old.end);
@@ -50,20 +52,23 @@ class _GroupFormScreenState extends State<GroupFormScreen> {
 
   Future<void> _save() async {
     final dates = _dates;
+    final destination = _destination;
     if (!_form.currentState!.validate()) return;
-    if (dates == null) {
+    if (dates == null || destination == null) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Pick the trip dates.')));
       return;
     }
     final settings = TripSettings(
       name: _name.text.trim(),
-      destination: _destination,
+      destination: destination,
       start: dates.start,
       end: dates.end,
       priceLimit: double.parse(_price.text.trim()),
+      currency: _currency,
     );
     var id = widget.group?.id;
+    setState(() => _saving = true);
     final saved = await attempt(context, () async {
       if (id == null) {
         id = await widget.backend.createGroup(settings);
@@ -71,7 +76,9 @@ class _GroupFormScreenState extends State<GroupFormScreen> {
         await widget.backend.updateGroup(id!, settings);
       }
     });
-    if (saved && mounted) Navigator.pop(context, id);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (saved) Navigator.pop(context, id);
   }
 
   @override
@@ -94,19 +101,28 @@ class _GroupFormScreenState extends State<GroupFormScreen> {
               validator: (v) =>
                   v == null || v.trim().isEmpty ? 'Enter a name' : null,
             ),
-            DropdownButtonFormField<Destination>(
-              initialValue: _destination,
-              decoration: const InputDecoration(
-                labelText: 'Country and arrival airport',
+            // Listens, since the list may arrive after the page has opened.
+            ListenableBuilder(
+              listenable: widget.backend,
+              builder: (context, _) => DropdownButtonFormField<Destination>(
+                initialValue: _destination,
+                decoration: const InputDecoration(
+                  labelText: 'Country and arrival airport',
+                ),
+                items: [
+                  // The group's own may no longer be on offer.
+                  for (final d in {
+                    ?_old?.destination,
+                    ...widget.backend.destinations,
+                  })
+                    DropdownMenuItem(
+                      value: d,
+                      child: Text('${d.country}, ${d.airport}'),
+                    ),
+                ],
+                validator: (d) => d == null ? 'Choose a destination' : null,
+                onChanged: (d) => _destination = d,
               ),
-              items: [
-                for (final d in widget.backend.destinations)
-                  DropdownMenuItem(
-                    value: d,
-                    child: Text('${d.country}, ${d.airport}'),
-                  ),
-              ],
-              onChanged: (d) => _destination = d!,
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -122,9 +138,9 @@ class _GroupFormScreenState extends State<GroupFormScreen> {
               key: const ValueKey('Price limit'),
               controller: _price,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Price limit',
-                prefixText: '\$ ',
+                prefixText: '${currencySymbol(_currency).trim()} ',
                 helperText: 'Whole group, whole trip, without flights',
               ),
               validator: (v) {
@@ -135,7 +151,10 @@ class _GroupFormScreenState extends State<GroupFormScreen> {
               },
             ),
             const SizedBox(height: 24),
-            FilledButton(onPressed: _save, child: const Text('Save')),
+            FilledButton(
+              onPressed: _saving ? null : _save,
+              child: const Text('Save'),
+            ),
           ],
         ),
       ),

@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/backend.dart';
+import '../data/demo_tools.dart';
 import '../models.dart';
 import 'common.dart';
 import 'group_form_screen.dart';
@@ -33,13 +34,14 @@ class GroupScreen extends StatelessWidget {
             },
             child: const Text('Copy link'),
           ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(dialog);
-              attempt(context, () => backend.addDemoMember(groupId));
-            },
-            child: const Text('Add demo member'),
-          ),
+          if (backend case final DemoTools demo)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialog);
+                attempt(context, () => demo.addDemoMember(groupId));
+              },
+              child: const Text('Add demo member'),
+            ),
         ],
       ),
     );
@@ -65,7 +67,7 @@ class GroupScreen extends StatelessWidget {
       for (final m in backend.members(groupId))
         if (m.id != group.ownerId) m,
     ];
-    final next = await showDialog<AppUser>(
+    final next = await showDialog<Member>(
       context: context,
       builder: (dialog) => SimpleDialog(
         title: const Text('New owner'),
@@ -249,7 +251,7 @@ class GroupScreen extends StatelessWidget {
 class _Members extends StatelessWidget {
   const _Members({required this.members, required this.ownerId});
 
-  final List<AppUser> members;
+  final List<Member> members;
   final String ownerId;
 
   static const _shown = 4;
@@ -328,7 +330,9 @@ class _CategoryCard extends StatelessWidget {
   });
 
   final ItemCategory category;
-  final ({int count, Item? top}) summary;
+
+  /// Null until it has loaded.
+  final ({int count, Item? top})? summary;
   final VoidCallback onTap;
 
   /// A sheet of the pile peeking out above the card.
@@ -352,13 +356,14 @@ class _CategoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final top = summary.top;
+    final top = summary?.top;
+    final count = summary?.count ?? 0;
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 12, 22, 6),
       child: Stack(
         children: [
-          if (summary.count > 2) _sheet(context, 2, 18, 0.012),
-          if (summary.count > 1) _sheet(context, 5, 10, -0.012),
+          if (count > 2) _sheet(context, 2, 18, 0.012),
+          if (count > 1) _sheet(context, 5, 10, -0.012),
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: Card(
@@ -388,30 +393,31 @@ class _CategoryCard extends StatelessWidget {
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
       ),
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: context.categoryColor(category),
-          borderRadius: BorderRadius.circular(5),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-          child: Text(
-            summary.count == 1 ? '1 Match' : '${summary.count} Matches',
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
+      if (summary case (:final count, top: _))
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: context.categoryColor(category),
+            borderRadius: BorderRadius.circular(5),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+            child: Text(
+              count == 1 ? '1 Match' : '$count Matches',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ),
-      ),
     ],
   );
 
   List<Widget> _topPick(BuildContext context, Item? top) => top == null
       ? [
           Text(
-            'Nothing matched yet',
+            summary == null ? 'Loading…' : 'Nothing matched yet',
             style: TextStyle(color: context.colors.onSurfaceVariant),
           ),
         ]
@@ -430,7 +436,8 @@ class _CategoryCard extends StatelessWidget {
                     style: const TextStyle(fontWeight: FontWeight.w600),
                     children: [
                       TextSpan(
-                        text: ' • ${top.priceLabel}',
+                        text:
+                            ' • ${[top.priceLabel, ?top.source?.provider].join(' • ')}',
                         style: const TextStyle(fontWeight: FontWeight.w400),
                       ),
                     ],

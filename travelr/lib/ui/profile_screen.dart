@@ -19,7 +19,26 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   final _code = TextEditingController();
 
+  /// Preferences as just tapped, until the backend has them.
+  Set<String>? _chosen;
+  var _saving = false;
+
   Backend get _backend => widget.backend;
+
+  /// Saves one at a time, so quick taps can't overwrite each other.
+  Future<void> _choose(Set<String> preferences) async {
+    setState(() => _chosen = preferences);
+    if (_saving) return;
+    _saving = true;
+    Set<String>? sent;
+    var saved = true;
+    while (saved && mounted && !identical(sent, _chosen)) {
+      final next = sent = _chosen!;
+      saved = await attempt(context, () => _backend.savePreferences(next));
+    }
+    _saving = false;
+    if (mounted) setState(() => _chosen = null);
+  }
 
   @override
   void dispose() {
@@ -96,58 +115,56 @@ class _ProfileScreenState extends State<ProfileScreen> {
   );
 
   /// One card of options, such as everything about hotels.
-  Widget _subject(AppUser user, ItemCategory category, List<String> options) =>
-      Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 4,
+  Widget _subject(
+    Set<String> chosen,
+    ItemCategory category,
+    List<String> options,
+  ) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 4,
+          children: [
+            Row(
+              spacing: 8,
               children: [
-                Row(
-                  spacing: 8,
-                  children: [
-                    Icon(
-                      categoryIcon(category),
-                      size: 20,
-                      color: context.categoryColor(category),
-                    ),
-                    Expanded(
-                      child: Text(
-                        category.label,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
+                Icon(
+                  categoryIcon(category),
+                  size: 20,
+                  color: context.categoryColor(category),
                 ),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    for (final option in options)
-                      FilterChip(
-                        label: Text(option),
-                        selected: user.preferences.contains(option),
-                        onSelected: (on) => attempt(
-                          context,
-                          () => _backend.savePreferences(
-                            on
-                                ? {...user.preferences, option}
-                                : user.preferences.difference({option}),
-                          ),
-                        ),
-                      ),
-                  ],
+                Expanded(
+                  child: Text(
+                    category.label,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ],
             ),
-          ),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final option in options)
+                  FilterChip(
+                    label: Text(option),
+                    selected: chosen.contains(option),
+                    onSelected: (on) => _choose(
+                      on ? {...chosen, option} : chosen.difference({option}),
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ),
-      );
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -165,7 +182,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const Text('What do you like? This changes the order of your cards.'),
           for (final MapEntry(key: category, value: options)
               in _backend.preferenceOptions.entries)
-            _subject(user, category, options),
+            _subject(_chosen ?? user.preferences, category, options),
           const SizedBox(height: 16),
           TextField(
             controller: _code,

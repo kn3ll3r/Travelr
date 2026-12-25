@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models.dart';
 import '../planner.dart';
 import 'backend.dart';
+import 'demo_tools.dart';
 import 'sample_items.dart';
 
 class _Account {
@@ -24,7 +25,7 @@ class _Account {
 /// is signed in when made with [open].
 ///
 /// The permission checks mirror the access rules the server must enforce.
-class StubBackend extends Backend {
+class StubBackend extends Backend implements DemoTools {
   StubBackend() : _store = null {
     _seed();
   }
@@ -43,7 +44,17 @@ class StubBackend extends Backend {
   static const _sessionKey = 'stub_session';
   final SharedPreferences? _store;
 
+  /// Runs before every call. Wait or throw in it to act like a real network.
+  Future<void> Function()? network;
+
+  Future<void> _call() async => network?.call();
+
+  static const _batch = 10;
   static const smsCode = '123456';
+
+  @override
+  String get codeHint => 'Test mode: no SMS is sent. Use $smsCode.';
+
   static const demoGroupId = 'demo';
 
   final _accounts = <String, _Account>{};
@@ -52,6 +63,9 @@ class StubBackend extends Backend {
   /// Group id → (user id, item id) → liked.
   final _swipes = <String, Map<(String, String), bool>>{};
   final _history = <(String, String), List<String>>{};
+
+  /// (group id, user id) → ids of the items fetched into the deck, in order.
+  final _fetched = <(String, String), Set<String>>{};
 
   _Account? _pending;
   _Account? _session;
@@ -125,6 +139,7 @@ class StubBackend extends Backend {
 
   @override
   Future<void> register(String name, String email, String password) async {
+    await _call();
     final key = email.trim().toLowerCase();
     if (_accounts.containsKey(key)) {
       throw const BackendException('That email already has an account.');
@@ -135,6 +150,7 @@ class StubBackend extends Backend {
 
   @override
   Future<void> signIn(String email, String password) async {
+    await _call();
     final key = email.trim().toLowerCase();
     // Stub convenience: an unknown email counts as an already enrolled account.
     final account =
@@ -160,6 +176,7 @@ class StubBackend extends Backend {
 
   @override
   Future<void> signInWithProvider(String provider) async {
+    await _call();
     final email = '${provider.toLowerCase()}.user@example.com';
     _pending =
         _accounts[email] ??
@@ -169,12 +186,14 @@ class StubBackend extends Backend {
 
   @override
   Future<void> confirmEmail() async {
+    await _call();
     _pending?.verified = true;
     notifyListeners();
   }
 
   @override
   Future<void> enrollPhone(String phone) async {
+    await _call();
     if (authStep != AuthStep.enrollPhone) {
       throw const BackendException('Verify your email first.');
     }
@@ -184,6 +203,7 @@ class StubBackend extends Backend {
 
   @override
   Future<void> submitCode(String code) async {
+    await _call();
     if (authStep != AuthStep.enterCode) {
       throw const BackendException('Sign in first.');
     }
@@ -204,6 +224,7 @@ class StubBackend extends Backend {
 
   @override
   Future<void> deleteAccount() async {
+    await _call();
     final me = _me;
     if (myGroups.any((g) => g.ownerId == me.id)) {
       throw const BackendException(
@@ -219,7 +240,10 @@ class StubBackend extends Backend {
 
   @override
   Future<void> savePreferences(Set<String> preferences) async {
-    _session!.user = _withPreferences(_me, preferences);
+    await _call();
+    final me = _me;
+    _session!.user = _withPreferences(me, preferences);
+    _fetched.removeWhere((key, _) => key.$2 == me.id);
     notifyListeners();
     await _saveSession();
   }
@@ -259,10 +283,10 @@ class StubBackend extends Backend {
   }
 
   @override
-  List<AppUser> members(String groupId) {
+  List<Member> members(String groupId) {
     final ids = group(groupId)?.memberIds ?? const [];
     final users = {for (final a in _accounts.values) a.user.id: a.user};
-    return [for (final id in ids) users[id]!];
+    return [for (final id in ids) Member(id: id, name: users[id]!.name)];
   }
 
   void _put(
@@ -289,6 +313,7 @@ class StubBackend extends Backend {
 
   @override
   Future<String> createGroup(TripSettings settings) async {
+    await _call();
     _checkSettings(settings);
     final id = _id('g');
     final code = List.generate(8, (_) {
@@ -309,13 +334,16 @@ class StubBackend extends Backend {
 
   @override
   Future<void> updateGroup(String groupId, TripSettings settings) async {
+    await _call();
     final found = _owned(groupId);
     _checkSettings(settings);
+    _fetched.removeWhere((key, _) => key.$1 == groupId);
     _put(found, settings: settings);
   }
 
   @override
   Future<void> deleteGroup(String groupId) async {
+    await _call();
     _owned(groupId);
     _groups.remove(groupId);
     _swipes.remove(groupId);
@@ -331,6 +359,7 @@ class StubBackend extends Backend {
 
   @override
   Future<void> exitGroup(String groupId) async {
+    await _call();
     final found = _member(groupId);
     if (found.ownerId == _me.id) {
       throw const BackendException(
@@ -342,6 +371,7 @@ class StubBackend extends Backend {
 
   @override
   Future<void> transferOwnership(String groupId, String userId) async {
+    await _call();
     final found = _owned(groupId);
     if (!found.memberIds.contains(userId)) {
       throw const BackendException('The new owner must be a member.');
@@ -351,6 +381,7 @@ class StubBackend extends Backend {
 
   @override
   Future<void> joinGroup(String inviteCode) async {
+    await _call();
     // Accepts a bare code or a whole invite link.
     final code = inviteCode.trim().split('/').last.toUpperCase();
     final found = _groups.values.where((g) => g.inviteCode == code).firstOrNull;
@@ -361,6 +392,7 @@ class StubBackend extends Backend {
 
   @override
   Future<void> addDemoMember(String groupId) async {
+    await _call();
     final found = _member(groupId);
     final n = _nextId + 1;
     final friend = _newAccount('Friend $n', 'friend$n@example.com').user;
@@ -379,8 +411,8 @@ class StubBackend extends Backend {
       if (item.country == group.settings.destination.country) item,
   ];
 
-  @override
-  List<Item> deck(String groupId, {Set<ItemCategory> categories = const {}}) {
+  /// Everything left to swipe, in the order a server would send it.
+  List<Item> _unswiped(String groupId, Set<ItemCategory> categories) {
     final found = group(groupId);
     if (found == null) return const [];
     final me = _me;
@@ -393,10 +425,39 @@ class StubBackend extends Backend {
           item,
     ]..sort((a, b) {
       final byTaste = liked(b).compareTo(liked(a));
-      if (byTaste != 0) return byTaste;
-      final byRating = b.rating.compareTo(a.rating);
-      return byRating != 0 ? byRating : a.id.compareTo(b.id);
+      return byTaste != 0 ? byTaste : _byRating(a, b);
     });
+  }
+
+  static int _byRating(Item a, Item b) {
+    final byRating = (b.rating ?? 0).compareTo(a.rating ?? 0);
+    return byRating != 0 ? byRating : a.id.compareTo(b.id);
+  }
+
+  @override
+  Deck deck(String groupId, {Set<ItemCategory> categories = const {}}) {
+    final fetched = _fetched[(groupId, currentUser?.id)] ?? const {};
+    final all = {for (final i in _unswiped(groupId, categories)) i.id: i};
+    final items = [for (final id in fetched) ?all[id]];
+    return Deck(items, hasMore: items.length < all.length);
+  }
+
+  @override
+  Future<void> loadDeck(
+    String groupId, {
+    Set<ItemCategory> categories = const {},
+  }) async {
+    await _call();
+    _member(groupId);
+    final fetched = _fetched.putIfAbsent((groupId, _me.id), () => {});
+    fetched.addAll(
+      _unswiped(groupId, categories)
+          .map((item) => item.id)
+          .where((id) => !fetched.contains(id))
+          .take(_batch)
+          .toList(),
+    );
+    notifyListeners();
   }
 
   @override
@@ -405,6 +466,7 @@ class StubBackend extends Backend {
     String itemId, {
     required bool liked,
   }) async {
+    await _call();
     _member(groupId);
     _swipes.putIfAbsent(groupId, () => {})[(_me.id, itemId)] = liked;
     (_history[(groupId, _me.id)] ??= []).add(itemId);
@@ -417,11 +479,22 @@ class StubBackend extends Backend {
 
   @override
   Future<void> undoSwipe(String groupId) async {
+    await _call();
     _member(groupId);
     if (!canUndo(groupId)) return;
     final itemId = _history[(groupId, _me.id)]!.removeLast();
     _swipes[groupId]!.remove((_me.id, itemId));
+    // First, in case the deck was started over since.
+    final fetched = _fetched[(groupId, _me.id)] ?? const {};
+    if (!fetched.contains(itemId)) {
+      _fetched[(groupId, _me.id)] = {itemId, ...fetched};
+    }
     notifyListeners();
+  }
+
+  static int _byVotes(ItemMatch a, ItemMatch b) {
+    final byVotes = b.yesCount.compareTo(a.yesCount);
+    return byVotes != 0 ? byVotes : _byRating(a.item, b.item);
   }
 
   List<ItemMatch> _matches(String groupId, ItemCategory? category) {
@@ -435,21 +508,24 @@ class StubBackend extends Backend {
         if (yes.containsKey(item.id) &&
             (category == null || item.category == category))
           ItemMatch(item, yes[item.id]!),
-    ]..sort((a, b) {
-      final byVotes = b.yesCount.compareTo(a.yesCount);
-      if (byVotes != 0) return byVotes;
-      final byRating = b.item.rating.compareTo(a.item.rating);
-      return byRating != 0 ? byRating : a.item.id.compareTo(b.item.id);
-    });
+    ]..sort(_byVotes);
   }
 
   @override
-  Future<List<ItemMatch>> matches(
+  Future<MatchPage> matches(
     String groupId, {
     ItemCategory? category,
-    int offset = 0,
+    Object? after,
     int limit = 20,
-  }) async => _matches(groupId, category).skip(offset).take(limit).toList();
+  }) async {
+    await _call();
+    final rest = [
+      for (final match in _matches(groupId, category))
+        if (after is! ItemMatch || _byVotes(after, match) < 0) match,
+    ];
+    final page = rest.take(limit).toList();
+    return MatchPage(page, next: rest.length > limit ? page.last : null);
+  }
 
   @override
   ({int count, Item? top}) matchSummary(String groupId, ItemCategory category) {
@@ -459,6 +535,7 @@ class StubBackend extends Backend {
 
   @override
   Future<TripPlan> smartPlan(String groupId) async {
+    await _call();
     final found = _member(groupId);
     return planTrip(
       matches: _matches(groupId, null),
@@ -466,6 +543,7 @@ class StubBackend extends Backend {
       members: found.memberIds.length,
       priceLimit: found.settings.priceLimit,
       airport: found.settings.destination.location,
+      currency: found.settings.currency,
     );
   }
 
